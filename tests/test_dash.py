@@ -334,6 +334,16 @@ class CliTest(unittest.TestCase):
         self.assertFalse(shown)
         self.assertIn("not running", text)
 
+    @unittest.skipIf(system.WINDOWS, "Windows has no /dev/tty")
+    def test_login_gets_the_terminals_real_device(self):
+        with tempfile.NamedTemporaryFile() as device, \
+                mock.patch.object(cli.os, "ttyname", return_value=device.name), \
+                mock.patch.object(cli.sys, "stdout") as out, \
+                mock.patch.object(cli.subprocess, "run") as run:
+            out.fileno.return_value = 1
+            cli.log_in("claude")
+        self.assertEqual(run.call_args.kwargs["stdin"].name, device.name)
+
     def test_a_broken_settings_file_is_explained(self):
         with mock.patch.object(cli, "need_config", side_effect=json.JSONDecodeError("x", "", 0)), \
                 mock.patch("builtins.print") as printed, self.assertRaises(SystemExit):

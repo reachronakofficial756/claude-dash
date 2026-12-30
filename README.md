@@ -24,6 +24,9 @@ That one command installs Claude Dash, checks your setup, starts it in the backg
 login), and prints a QR code. Scan it with your phone and you are in. Then use your browser's
 **Add to Home Screen** to make it feel like an app.
 
+The link works **from anywhere** (mobile data, another Wi-Fi), as long as Tailscale is on for both the
+computer and the phone, and the computer is awake.
+
 ### Before you start
 
 | You need | Why |

@@ -110,6 +110,24 @@ def confirm(question, default=True):
     return default if not answer else answer.startswith("y")
 
 
+def log_in(claude):
+    """Run Claude's own login in this terminal.
+
+    The installer reads from /dev/tty, which the login program cannot watch on macOS
+    (it stops with "EINVAL ... kqueue"), so give it the terminal's real device name."""
+    stdin = None
+    if not system.WINDOWS:
+        try:
+            stdin = open(os.ttyname(sys.stdout.fileno()))
+        except OSError:
+            pass
+    try:
+        subprocess.run([claude, "auth", "login"], stdin=stdin)
+    finally:
+        if stdin:
+            stdin.close()
+
+
 def claude_login(claude):
     """(logged in, email) for the command-line login, which is what sends messages."""
     try:
@@ -136,7 +154,7 @@ def check(fix=False):
         logged_in, email = claude_login(claude)
         command = '"%s" auth login' % claude
         if not logged_in and fix and confirm("Claude's command line is not logged in. Log in now?"):
-            subprocess.run([claude, "auth", "login"])
+            log_in(claude)
             logged_in, email = claude_login(claude)
         if logged_in:
             ok("Logged in" + (" as " + email if email else ""))
@@ -174,6 +192,7 @@ def show_phone(config, wait=False):
     if not any(online for _, online in found.phones):
         warn(link.phone_tips(found)[0])
         print()
+    print("  Works from anywhere, not just your Wi-Fi, while Tailscale is on here and on the phone.\n")
     print("  1. Turn on Tailscale on the phone.")
     print("  2. Scan this with the camera, or open the link.\n")
     since = time.time()
