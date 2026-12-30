@@ -1,0 +1,134 @@
+# Claude Dash
+
+**Your Claude desktop Code sessions, on your phone.** See what every session is doing, read the
+chat, and send it the next instruction. It runs on your own computer and is reached only over your
+own [Tailscale](https://tailscale.com) network. No cloud service, no account with us, no tracking.
+
+> Unofficial. Not affiliated with or endorsed by Anthropic. "Claude" is Anthropic's trademark.
+
+## Install
+
+**macOS**, in Terminal:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/saiyam0211/claude-dash/main/install.sh | sh
+```
+
+**Windows**, in PowerShell:
+
+```powershell
+irm https://raw.githubusercontent.com/saiyam0211/claude-dash/main/install.ps1 | iex
+```
+
+That one command installs Claude Dash, checks your setup, starts it in the background (and at every
+login), and prints a QR code. Scan it with your phone and you are in. Then use your browser's
+**Add to Home Screen** to make it feel like an app.
+
+### Before you start
+
+| You need | Why |
+|---|---|
+| [Claude desktop app](https://claude.ai/download), signed in, with a Code session | The sessions you will see |
+| [Tailscale](https://tailscale.com/download) on the computer **and** the phone, same account | How the phone reaches the computer |
+| Python 3.9 or newer | The installer tells you how to get it if it is missing |
+| [GitHub CLI](https://cli.github.com), optional | Only for the pull request view |
+
+Setup also asks you to log in to Claude's command line once. That login is what sends your messages.
+
+**Platform status:** built and used on macOS. **Windows support is new and has not yet been tried on
+a real machine**; reports and fixes are very welcome. Sending messages on Windows needs a recent
+Claude Code (2.1.234 or newer).
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `claude-dash setup` | Check everything, start, and connect your phone |
+| `claude-dash phone` | Show the QR code and link again |
+| `claude-dash status` | Is it running, and where |
+| `claude-dash doctor` | Find out why something is not working |
+| `claude-dash start` / `stop` | Run in the background (and at login), or stop |
+| `claude-dash logs` | Show the server log |
+| `claude-dash notifications on` | Phone notifications when a session replies or asks something |
+| `claude-dash peer add` | Show a second computer on the same page |
+| `claude-dash update` / `uninstall` | Get the latest version, or remove it |
+
+## What you can do from the phone
+
+- **Read every session**: chat, plans, tool calls, screenshots, agents, and pull request checks.
+- **Send messages** and attach up to 5 files (10 MB).
+- **Send later**: at a time you pick, or when your usage limit resets.
+- **Loops**: give a goal, and the session keeps working until a separate small model confirms it is met.
+- **Undo**: put the project files back to how they were before a message from your phone.
+- **Loose ends**: what each session said it had not finished.
+- **Usage limits** of the account each session belongs to (the **i** button).
+- **New chat**: open one in the Claude app with the folder and first message filled in.
+
+## Security
+
+Anyone with your link or token can instruct your coding sessions, so treat it like a password.
+
+- The server listens only on `127.0.0.1` and your Tailscale address, never on your Wi-Fi or the internet.
+- Every API request needs the token in `~/.claude-dash/config.json`.
+- The page is plain HTTP; Tailscale encrypts the traffic. Do not expose the port any other way
+  (no port forwarding, no Tailscale Funnel).
+- To change the token, edit that file and run `claude-dash start`.
+
+## Good to know
+
+- A message from your phone arrives in the session as coming **from another Claude session**, not
+  from you. It cannot approve permission prompts, and Claude may wait for your OK at the computer.
+- Only running sessions can be messaged, and the computer must be awake with the Claude app open.
+  Claude Dash prevents idle sleep while it runs; a closed laptop lid still sleeps.
+  Set `"keep_awake": false` in the config to turn that off.
+- Sending a message, asking for a suggestion and checking a loop use a little of your Claude usage.
+- Undo restores files only. Nothing already sent, deployed or written to a database is reversed.
+  Secrets, `.git`, dependency folders and files over 5 MB are never saved or touched.
+- On macOS you may be asked to let Python access folders such as Documents. Undo and New chat need that.
+- It reads files the desktop app writes for itself. They are undocumented, so an app update can
+  break it. If it does, please open an issue.
+
+## More
+
+<details>
+<summary>Two computers on one page</summary>
+
+Install on both. On the computer you want to open from your phone:
+
+```bash
+claude-dash peer add laptop http://100.x.y.z:8787
+```
+
+It asks for the other computer's token (shown by `claude-dash phone` there).
+</details>
+
+<details>
+<summary>Several Claude accounts</summary>
+
+Extra desktop profiles, including ones made with `claude-desktop-twins`, are listed automatically.
+For live usage limits of another account, log it in once, using the full path to your `claude` program:
+
+```bash
+CLAUDE_CONFIG_DIR=~/.claude-dash/logins/work claude auth login
+```
+</details>
+
+<details>
+<summary>Settings</summary>
+
+`~/.claude-dash/config.json` holds `name` (the label on each session), `token`, `peers`, `port`
+(default 8787) and `keep_awake`. Run `claude-dash start` after changing it.
+</details>
+
+## Develop
+
+No build step. The server uses only the Python standard library; the page is one HTML file.
+
+```bash
+git clone https://github.com/saiyam0211/claude-dash
+cd claude-dash
+python3 -m dash run
+python3 -m unittest tests.test_dash
+```
+
+See [CONTRIBUTING.md](CONTRIBUTING.md). Licensed under the [MIT License](LICENSE).
