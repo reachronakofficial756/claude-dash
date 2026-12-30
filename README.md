@@ -28,6 +28,27 @@ login), and prints a QR code. Scan it with your phone and you are in. Then use y
 The link works **from anywhere** (mobile data, another Wi-Fi), as long as Tailscale is on for both the
 computer and the phone, and the computer is awake.
 
+### Or let your coding agent do it
+
+Paste this into Claude Code or Codex **on the computer** you want to reach:
+
+```text
+Install and set up Claude Dash (https://github.com/saiyam0211/claude-dash) on this computer.
+
+1. Read the repository's README and its installer for this system (install.sh, or install.ps1
+   on Windows) before running anything.
+2. Check what is needed: Python 3.9 or newer, Tailscale installed and connected, and the Claude
+   desktop app and/or Google Antigravity. Tell me what is missing and how to get it.
+3. Run the installer from the README's Install section.
+4. Run `claude-dash doctor` (it may be at ~/.local/bin/claude-dash) and fix what you can.
+5. Leave these to me and give me the exact command for each: logging in (claude, agy,
+   Tailscale) and `claude-dash phone`, which shows the QR code for my phone.
+6. Finish with `claude-dash status` and tell me what works and what is still waiting on me.
+
+Never print, read or repeat the access token, the phone link or any login file. Do not expose the
+port to the internet, forward it, or turn on Tailscale Funnel.
+```
+
 ### Before you start
 
 | You need | Why |

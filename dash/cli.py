@@ -209,8 +209,9 @@ def show_phone(config, wait=False):
     if not found.ok:
         explain(found)
         print("\n  Fix that, then run: claude-dash phone")
-        print("  Until then, on this computer only: http://127.0.0.1:%d/#token=%s"
-              % (server.port_of(config), config["token"]))
+        if sys.stdout.isatty():
+            print("  Until then, on this computer only: http://127.0.0.1:%d/#token=%s"
+                  % (server.port_of(config), config["token"]))
         return False
     if service.probe(config) is None:
         bad("Claude Dash is not running", "Start it with: claude-dash start")
@@ -226,6 +227,10 @@ def show_phone(config, wait=False):
     print("  Works from anywhere, not just your Wi-Fi, while Tailscale is on here and on the phone.\n")
     print("  1. Turn on Tailscale on the phone.")
     print("  2. Scan this with the camera, or open the link.\n")
+    if not sys.stdout.isatty():
+        print("  The QR code holds your private token, so it is only shown in a terminal.")
+        print("  Run this yourself: claude-dash phone")
+        return False
     since = time.time()
     try:
         import segno

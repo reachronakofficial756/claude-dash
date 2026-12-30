@@ -313,11 +313,12 @@ class CliTest(unittest.TestCase):
         for name, run, _ in cli.COMMANDS:
             self.assertIs(parser.parse_args([name] + extra.get(name, [])).run, run)
 
-    def run_phone(self, found, running=True):
+    def run_phone(self, found, running=True, terminal=True):
         config = {"token": "abc", "port": 9000}
         with mock.patch.object(link, "check", return_value=found), \
                 mock.patch.object(service, "probe", return_value=1 if running else None), \
                 mock.patch.object(service, "reachable", return_value=True), \
+                mock.patch.object(cli.sys.stdout, "isatty", return_value=terminal), \
                 mock.patch("builtins.print") as printed:
             shown = cli.show_phone(config)
         return shown, str(printed.call_args_list)
@@ -326,6 +327,12 @@ class CliTest(unittest.TestCase):
         shown, text = self.run_phone(link.Link("ok", "100.1.2.3", phones=[("p", True)]))
         self.assertTrue(shown)
         self.assertIn("http://100.1.2.3:9000/#token=abc", text)
+
+    def test_the_private_link_stays_out_of_captured_output(self):
+        for found in (link.Link("ok", "100.1.2.3", phones=[("p", True)]), link.Link("off")):
+            shown, text = self.run_phone(found, terminal=False)
+            self.assertFalse(shown)
+            self.assertNotIn("token=", text)
 
     def test_no_qr_code_that_cannot_work(self):
         for state, (what, _) in link.PROBLEMS.items():
