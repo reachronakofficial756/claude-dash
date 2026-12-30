@@ -10,7 +10,7 @@ import threading
 import time
 from pathlib import Path
 
-from dash import relay, sessions
+from dash import antigravity, relay, sessions
 
 REFRESH, RETRY = 300, 900  # seconds; the usage service rate-limits frequent asking
 FIVE_HOURS, WEEK = 5 * 3600, 7 * 86400
@@ -87,6 +87,8 @@ def history(home, org):
 
 def report(home, session_id):
     """The session's account and both limits. A figure that is not known is None, never guessed."""
+    if antigravity.owns(session_id):
+        return antigravity.usage(home, session_id)
     org, profile = sessions.account_of(home, session_id)
     mine = live(home, org)
     saved, email = history(home, org)

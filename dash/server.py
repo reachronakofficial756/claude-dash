@@ -14,7 +14,7 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from dash import agents, later, link, loops, loose, newchat, pulls, push, relay, rewind, sessions, system, uploads, usage
+from dash import agents, antigravity, later, link, loops, loose, newchat, pulls, push, relay, rewind, sessions, system, uploads, usage
 
 PORT = 8787
 MAX_MESSAGE = 8000
@@ -151,7 +151,7 @@ class Handler(BaseHTTPRequestHandler):
             relay.send(relay.target(sessions.list_sessions(), session_id), text)
         except relay.RelayError as error:
             # after a time-out it may still have arrived, so keep the undo point then
-            if point and "Timed out" not in str(error):
+            if point and not error.delivered and "Timed out" not in str(error):
                 rewind.discard(point)
             raise
         return why
@@ -271,7 +271,12 @@ class Handler(BaseHTTPRequestHandler):
             if url.path == "/api/send" and body is not None:
                 sid = data.get("id")
                 relay.target(sessions.list_sessions(), sid)  # before saving anything
-                return self.reply(200, {"ok": True, "noUndo": self.deliver(sid, self.message_of(data))})
+                try:
+                    return self.reply(200, {"ok": True, "noUndo": self.deliver(sid, self.message_of(data))})
+                except relay.RelayError as error:
+                    if not error.delivered:
+                        raise
+                    return self.reply(200, {"ok": True, "warning": str(error)})
             if url.path == "/api/later" and body is None:
                 label, when = later.next_reset(self.reset_times(data.get("id", "")))
                 return self.reply(200, {"label": label, "reset": when and int(when * 1000)})
@@ -306,10 +311,14 @@ class Handler(BaseHTTPRequestHandler):
                 loops.stop(str(data.get("item", "")))
                 return self.reply(200, {"ok": True})
             if url.path == "/api/folders" and body is None:
-                return self.reply(200, newchat.folders(data.get("path", "")))
+                return self.reply(200, newchat.folders(data.get("path", ""), app=data.get("app", "")))
             if url.path == "/api/folders":
-                return self.reply(200, newchat.make_folder(str(data.get("parent", "")), str(data.get("name", ""))))
+                return self.reply(200, newchat.make_folder(str(data.get("parent", "")), str(data.get("name", "")),
+                                                           app=data.get("app", "")))
             if url.path == "/api/new" and body is not None:
+                if data.get("app") == "antigravity":
+                    sid, folder = newchat.start_antigravity(str(data.get("text", "")), str(data.get("folder", "")))
+                    return self.reply(200, {"folder": folder, "id": sid})
                 folder = newchat.open_chat(str(data.get("text", "")), str(data.get("folder", "")))
                 return self.reply(200, {"folder": folder})
             if url.path == "/api/rewind" and body is not None:
@@ -317,7 +326,7 @@ class Handler(BaseHTTPRequestHandler):
             if url.path == "/api/suggest" and body is not None:
                 sid = str(data.get("id", ""))
                 found = rewind.hide(sid, sessions.messages(Path.home(), sid))
-                return self.reply(200, {"text": relay.suggest(found)})
+                return self.reply(200, {"text": relay.suggest(found, sid)})
             return self.reply(404, {"error": "Not found"})
         except KeyError:
             return self.reply(404, {"error": "Unknown session"})
@@ -374,6 +383,7 @@ def follow_tailscale(port, wait=5):
 
 def main():
     Handler.config = load_config()
+    antigravity.config = Handler.config
     port = port_of(Handler.config)
     try:
         local = Server(("127.0.0.1", port), Handler)

@@ -1,10 +1,11 @@
 # Claude Dash
 
-**Your Claude desktop Code sessions, on your phone.** See what every session is doing, read the
-chat, and send it the next instruction. It runs on your own computer and is reached only over your
+**Your Claude Code and Google Antigravity sessions, on your phone.** See what every session is
+doing, read the chat, and send it the next instruction. It runs on your own computer and is reached only over your
 own [Tailscale](https://tailscale.com) network. No cloud service, no account with us, no tracking.
 
-> Unofficial. Not affiliated with or endorsed by Anthropic. "Claude" is Anthropic's trademark.
+> Unofficial. Not affiliated with or endorsed by Anthropic or Google. "Claude" is Anthropic's
+> trademark; "Antigravity" is Google's.
 
 ## Install
 
@@ -31,12 +32,15 @@ computer and the phone, and the computer is awake.
 
 | You need | Why |
 |---|---|
-| [Claude desktop app](https://claude.ai/download), signed in, with a Code session | The sessions you will see |
+| [Claude desktop app](https://claude.ai/download) with a Code session, **or** [Google Antigravity](https://antigravity.google) with a chat, or both | The sessions you will see |
 | [Tailscale](https://tailscale.com/download) on the computer **and** the phone, same account | How the phone reaches the computer |
 | Python 3.9 or newer | The installer tells you how to get it if it is missing |
 | [GitHub CLI](https://cli.github.com), optional | Only for the pull request view |
 
-Setup also asks you to log in to Claude's command line once. That login is what sends your messages.
+Setup also asks you to log in once to the command line of each app you have (`claude`, and
+Antigravity's `agy`). That login is what sends your messages.
+
+With both apps installed, the page has a **Claude / Antigravity** switch at the top.
 
 **Platform status:** built and used on macOS. **Windows support is new and has not yet been tried on
 a real machine**; reports and fixes are very welcome. Sending messages on Windows needs a recent
@@ -68,6 +72,31 @@ Setup waits for your phone to connect and says what to check if it does not.
 | `claude-dash notifications on` | Phone notifications when a session replies or asks something |
 | `claude-dash peer add` | Show a second computer on the same page |
 | `claude-dash update` / `uninstall` | Get the latest version, or remove it |
+
+## Antigravity
+
+Same install, same page. Claude Dash reads the chats Antigravity keeps in `~/.gemini/antigravity`
+and continues them with Antigravity's own `agy` command. It never opens a token or login file.
+
+| Feature | In Antigravity |
+|---|---|
+| Chat, plans, tool calls, subagents, pull request checks | Yes |
+| Send, attachments, send later at a time, loops, undo, suggestions, notifications | Yes |
+| Loose ends | From each chat's last reply (Antigravity writes no closing summary) |
+| Usage (**i** button) | The chat's model and whatever `agy usage` reports |
+| Send when the limit resets | No, the reset time is not available. Pick a time |
+| New chat | Starts at once on the computer, not just filled in |
+
+Good to know:
+
+- A phone cannot approve permission prompts, so a step that needs your OK is refused or waits. To let
+  file edits through, set `"antigravity_flags": ["--mode", "accept-edits"]` in the config.
+- If a chat is **open on the computer**, a message from the phone is saved to it, but that window may
+  not show it until you reopen the chat. Avoid typing in both at once.
+- Messages use the chat's last model. `"antigravity_model"` in the config overrides it (`agy models`
+  lists the names).
+- Older chats that Antigravity keeps without a readable transcript are not listed.
+- New and tried on macOS only. Antigravity's files are undocumented, so an update can break this.
 
 ## What you can do from the phone
 
@@ -101,7 +130,8 @@ Anyone with your link or token can instruct your coding sessions, so treat it li
 - Undo restores files only. Nothing already sent, deployed or written to a database is reversed.
   Secrets, `.git`, dependency folders and files over 5 MB are never saved or touched.
 - On macOS you may be asked to let Python access folders such as Documents. Undo and New chat need that.
-- It reads files the desktop app writes for itself. They are undocumented, so an app update can
+- Features above that mention Claude work for Antigravity too, with the differences listed there.
+- It reads files the desktop apps write for themselves. They are undocumented, so an app update can
   break it. If it does, please open an issue.
 
 ## More
@@ -133,7 +163,7 @@ CLAUDE_CONFIG_DIR=~/.claude-dash/logins/work claude auth login
 <summary>Settings</summary>
 
 `~/.claude-dash/config.json` holds `name` (the label on each session), `token`, `peers`, `port`
-(default 8787) and `keep_awake`. Run `claude-dash start` after changing it.
+(default 8787), `keep_awake`, `antigravity_model` and `antigravity_flags`. Run `claude-dash start` after changing it.
 </details>
 
 ## Develop

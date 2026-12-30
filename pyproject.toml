@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "claude-dash"
 dynamic = ["version"]
-description = "See and prompt your Claude desktop Code sessions from your phone, over Tailscale."
+description = "See and prompt your Claude Code and Antigravity sessions from your phone, over Tailscale."
 readme = "README.md"
 license = { file = "LICENSE" }
 requires-python = ">=3.9"

@@ -6,7 +6,7 @@ import threading
 import time
 from pathlib import Path
 
-from dash import sessions
+from dash import antigravity, sessions
 
 DAYS = 7
 STORE = Path.home() / ".claude-dash/dropped.json"
@@ -36,6 +36,11 @@ def _latest(home, session_id):
         return cached[1]
     found = ("", None)
     for item in reversed(sessions.messages(home, session_id)):
+        if antigravity.owns(session_id):  # no closing recap there, so the last reply
+            if item["role"] == "assistant":
+                found = (item["text"][-700:], item["at"])
+                break
+            continue
         if item["role"] == "tool" and item["name"] == "mcp__ccd_turn__wrap_up":
             found = (item["input"].get("recap", ""), item["at"])
             break

@@ -153,7 +153,7 @@ def run(rows, windows, deliver, tell, now=None):
             deliver(item)
         except relay.RelayError as error:
             # after a time-out or an altered text it may have arrived: never send twice
-            unsure = "Timed out" in str(error) or "changed the text" in str(error)
+            unsure = error.delivered or "Timed out" in str(error) or "changed the text" in str(error)
             tries = item["tries"] + 1
             if unsure or tries >= TRIES:
                 _change(item["id"], state="failed", tries=tries, error=str(error)[:200])

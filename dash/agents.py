@@ -6,7 +6,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from . import sessions
+from . import antigravity, sessions
 
 ID = re.compile(r"[\w-]{1,80}")
 QUIET = 1800  # an unfinished agent that wrote nothing for this long is not running
@@ -24,6 +24,8 @@ def _metas(home, session_id):
 
 
 def count(home, session_id):
+    if antigravity.owns(session_id):
+        return antigravity.agent_count(home, session_id)
     return len(_metas(home, session_id))
 
 
@@ -103,11 +105,15 @@ def _row(agent_id, meta_path, busy):
 
 def for_session(home, session_id, busy):
     """Newest first, without what was said."""
+    if antigravity.owns(session_id):
+        return antigravity.agents(home, session_id)
     rows = [_row(agent_id, path, busy)[0] for agent_id, path in _metas(home, session_id).items()]
     return sorted(rows, key=lambda r: r["startedAt"] or "", reverse=True)
 
 
 def detail(home, session_id, agent_id, busy):
+    if antigravity.owns(session_id):
+        return antigravity.agent(home, session_id, agent_id)
     path = _metas(home, session_id).get(agent_id) if ID.fullmatch(agent_id or "") else None
     if not path:
         raise KeyError(agent_id)

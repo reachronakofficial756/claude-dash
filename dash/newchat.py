@@ -7,7 +7,7 @@ import subprocess
 import urllib.parse
 from pathlib import Path
 
-from dash import sessions, system
+from dash import antigravity, sessions, system
 
 MAX_TEXT = 4000
 
@@ -40,7 +40,7 @@ def _inside(home, folder):
     return real
 
 
-def folders(path="", home=Path.home()):
+def folders(path="", home=Path.home(), app="claude"):
     """One level of the home folder, plus the projects that already have chats."""
     real, root = _inside(home, path or home), home.resolve()
     names, error = [], ""
@@ -55,10 +55,10 @@ def folders(path="", home=Path.home()):
     except OSError:  # macOS can refuse to list Desktop, Documents or Downloads
         error = "This computer did not allow that folder to be listed."
     return {"path": str(real), "parent": "" if real == root else str(real.parent), "home": str(root),
-            "folders": sorted(names, key=str.lower), "projects": _projects(home), "error": error}
+            "folders": sorted(names, key=str.lower), "projects": antigravity.projects(home) if app == "antigravity" else _projects(home), "error": error}
 
 
-def make_folder(parent, name, home=Path.home()):
+def make_folder(parent, name, home=Path.home(), app="claude"):
     name = name.strip()
     if not name or len(name) > 80 or name.startswith(".") or "/" in name or "\0" in name:
         raise NewChatError("Give the folder a plain name, without slashes.")
@@ -70,7 +70,22 @@ def make_folder(parent, name, home=Path.home()):
         path.mkdir()
     except OSError:
         raise NewChatError("This computer did not allow a folder to be made there.")
-    return folders(str(path), home)
+    return folders(str(path), home, app)
+
+
+def _allowed(folder, known, home):
+    if folder not in known:  # a project may live outside the home folder
+        if not folder or _inside(home, folder) == home.resolve():
+            raise NewChatError("Pick a project folder, not the whole home folder.")
+
+
+def start_antigravity(text, folder, home=Path.home()):
+    """Unlike Claude's app, agy starts the chat at once: (session id, folder)."""
+    text = text.strip()
+    if not text or len(text) > MAX_TEXT:
+        raise NewChatError("Write a first message of up to %d characters." % MAX_TEXT)
+    _allowed(folder, antigravity.projects(home), home)
+    return antigravity.start(text, folder, home), folder
 
 
 def open_chat(text, folder, home=Path.home()):
@@ -79,9 +94,7 @@ def open_chat(text, folder, home=Path.home()):
         raise NewChatError("Keep the first message under %d characters." % MAX_TEXT)
     if not (system.MAC or system.WINDOWS):
         raise NewChatError("New chats need the Claude app on macOS or Windows.")
-    if folder not in _projects(home):  # a project may live outside the home folder
-        if not folder or _inside(home, folder) == home.resolve():
-            raise NewChatError("Pick a project folder, not the whole home folder.")
+    _allowed(folder, _projects(home), home)
     query = {"folder": folder}
     if text:
         query["q"] = text

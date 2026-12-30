@@ -11,7 +11,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-from dash import REPO, __version__, link, push, server, service, system
+from dash import REPO, __version__, antigravity, link, push, server, service, system
 
 ARCHIVE = "https://github.com/%s/archive/refs/heads/main.zip" % REPO
 HTTPS_PORT = 8443
@@ -110,8 +110,8 @@ def confirm(question, default=True):
     return default if not answer else answer.startswith("y")
 
 
-def log_in(claude):
-    """Run Claude's own login in this terminal.
+def log_in(program, *command):
+    """Run Claude's (or Antigravity's) own login in this terminal.
 
     The installer reads from /dev/tty, which the login program cannot watch on macOS
     (it stops with "EINVAL ... kqueue"), so give it the terminal's real device name."""
@@ -122,7 +122,7 @@ def log_in(claude):
         except OSError:
             pass
     try:
-        subprocess.run([claude, "auth", "login"], stdin=stdin)
+        subprocess.run([program, *(command or ("auth", "login"))], stdin=stdin)
     finally:
         if stdin:
             stdin.close()
@@ -139,17 +139,38 @@ def claude_login(claude):
         return False, ""
 
 
-def check(fix=False):
-    """Print what is and is not ready. With fix=True, offer to sort problems out. Returns
-    False if something the dashboard cannot work without is missing."""
-    ready = True
-    ok("Python %d.%d" % sys.version_info[:2])
-    claude = system.find_claude()
-    if not claude:
-        bad("Claude desktop app not found",
-            "Install it from https://claude.ai/download, open a Code session once, then try again.")
-        ready = False
+def has_antigravity():
+    return antigravity.installed() or bool(antigravity.find_agy())
+
+
+def check_antigravity(fix=False):
+    """Whether the phone can read Antigravity's chats and send to them."""
+    agy = antigravity.find_agy()
+    if not agy:
+        warn("Antigravity found, but not its `agy` command: you can read chats, but not send",
+             "Update Antigravity, open a chat once, then run: claude-dash doctor")
+        return
+    signed_in, said = antigravity.signed_in()
+    command = '"%s" login' % agy
+    if not signed_in and fix and confirm("Antigravity's command line is not logged in. Log in now?"):
+        log_in(agy, "login")
+        signed_in, said = antigravity.signed_in()
+    if signed_in:
+        ok("Antigravity found and logged in")
     else:
+        warn("Antigravity is not logged in: you can read chats, but not send messages",
+             "Run: %s   (it said: %s)" % (command, said[:120]))
+
+
+def check_apps(fix=False):
+    """Claude, Antigravity or both. Returns False if there is neither."""
+    claude, other = system.find_claude(), has_antigravity()
+    if not claude and not other:
+        bad("Neither the Claude desktop app nor Antigravity was found",
+            "Install https://claude.ai/download or https://antigravity.google, open a chat once, "
+            "then try again.")
+        return False
+    if claude:
         ok("Claude found")
         logged_in, email = claude_login(claude)
         command = '"%s" auth login' % claude
@@ -157,9 +178,19 @@ def check(fix=False):
             log_in(claude)
             logged_in, email = claude_login(claude)
         if logged_in:
-            ok("Logged in" + (" as " + email if email else ""))
+            ok("Claude logged in" + (" as " + email if email else ""))
         else:
-            warn("Not logged in: you can read sessions, but not send messages", "Run: " + command)
+            warn("Claude is not logged in: you can read sessions, but not send messages", "Run: " + command)
+    if other:
+        check_antigravity(fix)
+    return True
+
+
+def check(fix=False):
+    """Print what is and is not ready. With fix=True, offer to sort problems out. Returns
+    False if something the dashboard cannot work without is missing."""
+    ok("Python %d.%d" % sys.version_info[:2])
+    ready = check_apps(fix)
     if ready:
         if fix:
             fix_tailscale()
@@ -305,18 +336,8 @@ def firewall_on():
 
 def cmd_doctor(args):
     title("Checking your setup")
-    ready = True
     ok("Python %d.%d" % sys.version_info[:2])
-    claude = system.find_claude()
-    if not claude:
-        ready = False
-        bad("Claude desktop app not found", "Install it from https://claude.ai/download")
-    else:
-        logged_in, email = claude_login(claude)
-        if logged_in:
-            ok("Claude is logged in" + (" as " + email if email else ""))
-        else:
-            warn("Claude is not logged in: sending will fail", 'Run: "%s" auth login' % claude)
+    ready = check_apps()
     config = need_config()
     count = service.probe(config)
     if count is None:
@@ -326,7 +347,7 @@ def cmd_doctor(args):
     elif count:
         ok("Server is running and sees %d sessions" % count)
     elif ready:
-        warn("Server is running but sees no sessions", "Open a Code session in the Claude desktop app.")
+        warn("Server is running but sees no sessions", "Open a chat in the Claude desktop app or Antigravity.")
     report_phone(config, link.check(), count is not None)
     if firewall_on():
         warn("The macOS firewall is on", "If the phone cannot connect: System Settings → Network → "
@@ -478,7 +499,7 @@ COMMANDS = [
 
 def build_parser():
     parser = argparse.ArgumentParser(
-        prog="claude-dash", description="See and prompt your Claude desktop Code sessions from your phone.",
+        prog="claude-dash", description="See and prompt your Claude Code and Antigravity sessions from your phone.",
         epilog="First time? Run: claude-dash setup")
     parser.add_argument("--version", action="version", version=__version__)
     subs = parser.add_subparsers(dest="command", metavar="command")

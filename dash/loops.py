@@ -14,7 +14,7 @@ import threading
 import time
 from pathlib import Path
 
-from dash import relay
+from dash import antigravity, relay, system
 
 STORE = Path.home() / ".claude-dash/loops.json"
 POLL = 10
@@ -176,14 +176,17 @@ CHECK_SYSTEM = (
 
 def judge(goal, calls, reply):
     """("met" | "not" | "blocked", reason), from a small model that did not do the work."""
-    result = relay._claude(
-        ["--system-prompt", CHECK_SYSTEM, "--tools", "", "--strict-mcp-config",
-         "--setting-sources", "", "--disable-slash-commands"],
-        "<goal>\n%s\n</goal>\n<calls>\n%s\n</calls>\n<reply>\n%s\n</reply>"
-        % (goal, evidence(calls), reply[-SEEN_REPLY:]), timeout=60)
-    text = result.stdout.strip()
-    if result.returncode != 0 or not text:
-        raise relay.RelayError("Could not check the goal. Is the command-line login still active?")
+    asked = ("<goal>\n%s\n</goal>\n<calls>\n%s\n</calls>\n<reply>\n%s\n</reply>"
+             % (goal, evidence(calls), reply[-SEEN_REPLY:]))
+    if not system.find_claude():  # an Antigravity-only computer
+        text = antigravity.ask(CHECK_SYSTEM, asked)
+    else:
+        result = relay._claude(
+            ["--system-prompt", CHECK_SYSTEM, "--tools", "", "--strict-mcp-config",
+             "--setting-sources", "", "--disable-slash-commands"], asked, timeout=60)
+        text = result.stdout.strip()
+        if result.returncode != 0 or not text:
+            raise relay.RelayError("Could not check the goal. Is the command-line login still active?")
     word = text.split()[0].strip("*:-.").upper()
     reason = text.split("-", 1)[-1].strip() if "-" in text else ""
     return {"MET": "met", "BLOCKED": "blocked"}.get(word, "not"), reason[:300]
@@ -208,6 +211,8 @@ def step(loop, status, read, full, send, check, now):
         try:
             send(loop, loop["prompt"])
         except relay.RelayError as error:
+            if error.delivered:
+                return end(str(error)[:200])
             if "Timed out" in str(error) or "changed the text" in str(error):
                 return end("Unsure the last prompt arrived, so the loop stopped. Check the chat.")
             loop["tries"] += 1

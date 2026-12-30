@@ -34,6 +34,11 @@
   .field { width:100%; background:var(--card); border:1px solid var(--line); border-radius:12px; padding:11px 14px; }
   .primary { background:var(--accent); color:#fff; border-radius:12px; padding:11px 18px; font-weight:600; }
   #login { display:grid; gap:10px; padding-top:24px; }
+  #apps { display:flex; gap:4px; padding:4px; margin:10px 0; background:var(--soft); border-radius:12px; }
+  #apps[hidden] { display:none; }
+  #apps button { flex:1; min-height:38px; border:0; border-radius:9px; background:none; font-weight:600; }
+  #apps button[aria-pressed=true] { background:var(--card); color:var(--accent); box-shadow:0 1px 4px rgba(0,0,0,.2); }
+  #usage pre { margin:8px 0 0; white-space:pre-wrap; overflow-wrap:anywhere; font-size:12px; }
   .chips { display:flex; gap:8px; overflow-x:auto; padding:10px 0 2px; scrollbar-width:none; }
   .chips button { flex:none; padding:6px 13px; border-radius:99px; border:1px solid var(--line); font-size:13px; background:var(--card); }
   .chips button[aria-pressed=true] { background:var(--ink); color:var(--bg); border-color:var(--ink); }
@@ -482,7 +487,7 @@
   <button type="button" class="primary" id="laterReset">When the limit resets</button>
   <label for="laterAt">Or at a time</label>
   <div class="row"><input id="laterAt" class="field" type="datetime-local"><button type="button" id="laterTime">Set</button></div>
-  <p class="hint">Keep the computer on with the dashboard server and Claude app running. A permission prompt will still wait for you.</p>
+  <p class="hint">Keep the computer on with the dashboard server running (and the Claude app, for Claude sessions). A permission prompt will still wait for you.</p>
   <button type="button" id="laterClose">Close</button>
 </dialog>
 <dialog id="prBox" aria-label="Pull request">
@@ -495,7 +500,7 @@
 </dialog>
 <dialog id="loopBox" class="sheet" aria-label="Loop">
   <h2>Goal loop</h2>
-  <p>Claude understands, does the work, verifies and fixes, round after round, until the goal is met.</p>
+  <p id="loopText">Claude understands, does the work, verifies and fixes, round after round, until the goal is met.</p>
   <label for="loopGoal">Goal</label>
   <textarea id="loopGoal" class="field" rows="3" maxlength="4000" placeholder="The login page works on phones and every test passes"></textarea>
   <label for="loopCheck">How to check it, and any rules (optional)</label>
@@ -531,7 +536,7 @@
         <div id="makeRow" hidden><input id="newName" class="field" maxlength="80" autocomplete="off" placeholder="New folder name" aria-label="New folder name"><button type="button" id="makeBtn">Create</button></div>
       </div>
       <label>First message<textarea id="newText" class="field" rows="3" maxlength="4000"></textarea></label>
-      <p class="hint">This opens the chat in the Claude app on that computer with your message filled in. You press Send there.</p>
+      <p class="hint" id="newHint">This opens the chat in the Claude app on that computer with your message filled in. You press Send there.</p>
       <div class="newActions"><button id="newGo" class="primary">Open on computer</button><button type="button" id="newClose">Close</button></div>
       <p id="newNote" role="status"></p>
     </form>
@@ -540,6 +545,7 @@
       <div class="words"><h1 id="heroTitle">Claude<br>Dash</h1><p id="heroText"></p></div>
     </section>
     <button type="button" id="notify" class="field" hidden></button>
+    <div id="apps" role="group" aria-label="Which app" hidden></div>
     <div id="tools">
       <div id="searchBox">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>
@@ -598,6 +604,29 @@ const $ = id => document.getElementById(id);
 const linked = new URLSearchParams(location.hash.slice(1)).get('token');
 if (linked) { localStorage.setItem('token', linked); history.replaceState(null, '', location.pathname + location.search); }
 let token = localStorage.getItem('token'), filter = localStorage.getItem('filter') || '';
+const appOf = r => r.app || 'claude';
+let app = localStorage.getItem('app') === 'antigravity' ? 'antigravity' : 'claude';
+// the chosen app's sessions; with only one app on the computer there is nothing to choose
+const hasBoth = () => rows.some(r => appOf(r) === 'antigravity') && rows.some(r => appOf(r) === 'claude');
+const shownApp = () => hasBoth() ? app : rows.length ? appOf(rows[0]) : 'claude';
+const ofApp = () => rows.filter(r => appOf(r) === shownApp());
+// Antigravity chats can always be continued, so "Open" means open on the computer
+const isOpen = r => r.status === 'idle' && (appOf(r) === 'claude' || r.open);
+function drawApps() {
+  $('apps').hidden = !hasBoth() || looseOpen;
+  $('apps').replaceChildren(...[['claude', 'Claude'], ['antigravity', 'Antigravity']].map(([key, name]) => {
+    const button = el('button', '', name);
+    button.type = 'button';
+    button.setAttribute('aria-pressed', key === app);
+    button.onclick = () => {
+      app = key; filter = ''; localStorage.setItem('app', key); localStorage.setItem('filter', '');
+      listStamp = ''; looseOpen = false;
+      $('newForm').hidden = true; $('newBtn').hidden = false;
+      updateHero(); drawApps(); drawList(); drawLoose();
+    };
+    return button;
+  }));
+}
 let rows = [], current = null, timer, turn = 0, seen = '', listStamp = '';
 let cache = new Map(), log = [], next_ = null, sending = false, outgoing = null, points = [], queued = [];
 
@@ -1046,10 +1075,10 @@ async function rewindTo(point, button) {
 function card(r) {
   // a div, not a button, because it holds the pin button
   const need = r.status !== 'busy' && r.needsAction;
-  const kind = r.status === 'busy' ? 'hot' : need ? 'need' : r.status === 'idle' ? 'open' : 'off';
+  const kind = r.status === 'busy' ? 'hot' : need ? 'need' : isOpen(r) ? 'open' : 'off';
   const node = el('div', 'card ' + kind), top = el('div', 'top'), state = el('span', 'state'), foot = el('div', 'foot');
   node.dataset.id = r.machine + r.id;
-  state.append(el('span', 'dot ' + r.status), el('span', '', { hot: 'Working', need: 'Needs you', open: 'Open', off: 'Stopped' }[kind]));
+  state.append(el('span', 'dot ' + r.status), el('span', '', { hot: 'Working', need: 'Needs you', open: 'Open', off: appOf(r) === 'antigravity' ? 'Idle' : 'Stopped' }[kind]));
   top.append(state, el('span', 'when', ago(r.lastActivityAt)), pinButton(r));
   node.append(top, el('div', 'name', r.title));
   if (need) { const ask = el('div', 'detail need'); ask.append(el('span', '', need)); node.append(ask); }
@@ -1064,12 +1093,13 @@ function card(r) {
   return node;
 }
 function drawList() {
-  const groups = [...new Set(rows.map(group))].sort();
+  drawApps();
+  const groups = [...new Set(ofApp().map(group))].sort();
   const picked = groups.includes(filter) ? filter : '';
   const query = $('search').value.trim().toLowerCase();
-  const visible = rows.filter(r => (!picked || group(r) === picked) &&
+  const visible = ofApp().filter(r => (!picked || group(r) === picked) &&
     (!query || [r.title, r.folder, r.summary, group(r)].join(' ').toLowerCase().includes(query)));
-  const stamp = JSON.stringify([picked, groups, visible.map(r => [r, ago(r.lastActivityAt)])]);
+  const stamp = JSON.stringify([shownApp(), picked, groups, visible.map(r => [r, ago(r.lastActivityAt)])]);
   if (stamp === listStamp) return;
   listStamp = stamp;
   $('chips').replaceChildren(...['', ...groups].map(g => {
@@ -1084,7 +1114,7 @@ function drawList() {
     ['Pinned', r => pins.has(r.machine + r.id)],
     ['Working', r => r.status === 'busy'],
     ['Needs you', r => r.status !== 'busy' && r.needsAction && recent(r)],
-    ['Open', r => r.status === 'idle'],
+    ['Open', isOpen],
     ['Earlier', () => true]
   ];
   let left = visible;
@@ -1136,6 +1166,11 @@ function limitNote(w) {
 }
 function drawUsage(data) {
   const who = el('div', 'who');
+  if (data.text !== undefined) {  // Antigravity: what `agy usage` says, as it is
+    who.append(el('b', '', 'Antigravity'), 'Model: ' + (data.model || 'not known'));
+    $('usage').replaceChildren(who, el('pre', '', data.text || 'No quota figures.'));
+    return;
+  }
   who.append('Signed in as', el('b', '', data.account || 'Unknown account'), 'Profile: ' + data.profile);
   const nodes = data.windows.map(w => {
     const now = isOld(w) ? null : w.percent;
@@ -1207,18 +1242,21 @@ function show() {
   $('title').textContent = current ? current.title : 'Claude Dash';
   document.querySelector('header').hidden = !!token && !current;
   if (!current) {
-    const busy = rows.filter(r => r.status === 'busy').length;
+    const busy = ofApp().filter(r => r.status === 'busy').length;
     document.body.classList.add('at-home');
     if (token) updateHero();
     onMove();
-    $('sub').textContent = token && rows.length ? busy + ' working · ' + rows.filter(r => r.status === 'idle').length + ' open' : '';
+    $('sub').textContent = token && rows.length ? busy + ' working · ' + ofApp().filter(isOpen).length + ' open' : '';
     return;
   }
   document.body.classList.remove('at-home');
   onMove();
-  $('sub').textContent = [group(current), current.folder, current.model, current.status].filter(Boolean).join(' · ');
+  const elsewhere = appOf(current) === 'antigravity' && current.open && 'open on computer: it may not show your message until reopened';
+  $('sub').textContent = [group(current), current.folder, current.model, current.status, elsewhere].filter(Boolean).join(' · ');
   drawPrs();
   drawRedo();
+  const antigravity = appOf(current) === 'antigravity';
+  $('loopText').textContent = (antigravity ? 'Antigravity' : 'Claude') + ' understands, does the work, verifies and fixes, round after round, until the goal is met.';
   const running = current.status !== 'stopped';
   $('go').disabled = !running || sending;
   $('suggest').hidden = !running;
@@ -1355,6 +1393,7 @@ async function deliver(text, typed) {
     const files = await Promise.all(attached.map(encode));
     const reply = await api('/api/send', { id: to.id, machine: to.machine, text, files });
     if (reply.noUndo) failed = 'Sent, without undo. ' + reply.noUndo;
+    if (reply.warning) failed = reply.warning;
     if (outgoing) outgoing.sent = true;
   } catch (error) {
     failed = error.message;
@@ -1684,15 +1723,18 @@ function icon(path) {
   return svg;
 }
 function drawLoose() {
-  $('looseBtn').hidden = !loose.length && !looseOpen;
-  $('looseBtn').replaceChildren(...(looseOpen ? [el('span', '', '‹ Sessions')] : [icon(THREAD), el('b', '', loose.length > 99 ? '99+' : loose.length)]));
+  const ends = loose.filter(x => (x.id.startsWith('agy:') ? 'antigravity' : 'claude') === shownApp());
+  if (!ends.length) looseOpen = looseOpen && loose.length > 0;
+  $('looseBtn').hidden = !ends.length && !looseOpen;
+  $('looseBtn').replaceChildren(...(looseOpen ? [el('span', '', '‹ Sessions')] : [icon(THREAD), el('b', '', ends.length > 99 ? '99+' : ends.length)]));
   $('looseBtn').setAttribute('aria-expanded', looseOpen);
-  $('looseBtn').setAttribute('aria-label', looseOpen ? 'Back to sessions' : 'Loose ends: ' + loose.length);
+  $('looseBtn').setAttribute('aria-label', looseOpen ? 'Back to sessions' : 'Loose ends: ' + ends.length);
   $('looseBtn').title = 'Loose ends';
   $('loose').hidden = !looseOpen;
   $('searchBox').hidden = $('chips').hidden = $('list').hidden = looseOpen;
-  $('loose').replaceChildren(el('h2', '', 'Loose ends · ' + loose.length), el('p', '', 'Things your chats left unfinished.'),
-    ...(loose.length ? loose.map(looseCard) : [el('div', 'empty', 'Nothing left hanging.')]));
+  $('apps').hidden = looseOpen || !hasBoth();
+  $('loose').replaceChildren(el('h2', '', 'Loose ends · ' + ends.length), el('p', '', 'Things your chats left unfinished.'),
+    ...(ends.length ? ends.map(looseCard) : [el('div', 'empty', 'Nothing left hanging.')]));
 }
 function looseCard(item) {
   const card = el('div', 'card'), who = el('button', 'who'), options = el('div', 'options');
@@ -1783,9 +1825,9 @@ const STILL = matchMedia('(prefers-reduced-motion: reduce)');
 let working = 0, skyFrame = 0, sky = null;
 
 function updateHero() {
-  working = rows.filter(r => r.status === 'busy').length;
-  $('heroText').textContent = rows.length ? working + ' working · ' + rows.filter(r => r.status === 'idle').length + ' open'
-    : 'Your Claude sessions, on your phone.';
+  working = ofApp().filter(r => r.status === 'busy').length;
+  $('heroText').textContent = rows.length ? working + ' working · ' + ofApp().filter(isOpen).length + ' open'
+    : 'Your coding sessions, on your phone.';
   drawSky(performance.now());
 }
 
@@ -1991,7 +2033,7 @@ async function load(request) {
     return false;
   }
 }
-const browse = path => load(() => api('/api/folders?' + new URLSearchParams({ machine: newMac, path })));
+const browse = path => load(() => api('/api/folders?' + new URLSearchParams({ machine: newMac, path, app: shownApp() })));
 
 function pickMac(machine) {
   newMac = machine;
@@ -2001,7 +2043,11 @@ function pickMac(machine) {
   browse('');
 }
 $('newBtn').onclick = () => {
-  const machines = [...new Set(rows.map(r => r.machine))];
+  const antigravity = shownApp() === 'antigravity';
+  $('newHint').textContent = antigravity ? 'This starts the chat on that computer straight away.'
+    : 'This opens the chat in the Claude app on that computer with your message filled in. You press Send there.';
+  $('newGo').textContent = antigravity ? 'Start chat' : 'Open on computer';
+  const machines = [...new Set(ofApp().map(r => r.machine))];
   $('newMachines').replaceChildren(...machines.map(m => {
     const b = el('button', '', m);
     b.type = 'button';
@@ -2024,7 +2070,7 @@ async function makeFolder() {
   const name = $('newName').value.trim();
   if (!name) return;
   $('makeBtn').disabled = true;
-  if (await load(() => api('/api/folders', { machine: newMac, parent: listing.path, name }))) {
+  if (await load(() => api('/api/folders', { machine: newMac, parent: listing.path, name, app: shownApp() }))) {
     $('newName').value = '';
     choose(listing.path);   // a folder just made is the one you want
   }
@@ -2038,9 +2084,11 @@ $('newForm').onsubmit = async e => {
   if (!chosen) { $('newNote').textContent = 'Choose a folder first.'; showPanel(true); return; }
   $('newGo').disabled = true;
   try {
-    await api('/api/new', { machine: newMac, text: $('newText').value, folder: chosen });
+    const which = shownApp();
+    await api('/api/new', { machine: newMac, text: $('newText').value, folder: chosen, app: which });
     $('newText').value = '';
-    $('newNote').textContent = 'Opened on ' + (newMac || 'the computer') + '. Press Send there to start it.';
+    $('newNote').textContent = which === 'antigravity' ? 'Started. It appears in the list in a moment.'
+      : 'Opened on ' + (newMac || 'the computer') + '. Press Send there to start it.';
   } catch (error) {
     $('newNote').textContent = error.message;
   } finally {

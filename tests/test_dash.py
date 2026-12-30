@@ -1,3 +1,5 @@
+import threading
+import sqlite3
 import base64
 import datetime
 import json
@@ -9,7 +11,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from dash import link, service, cli, system, agents, loops, pulls, later, newchat, rewind, loose, push, uploads, relay, server, sessions, usage
+from dash import antigravity, link, service, cli, system, agents, loops, pulls, later, newchat, rewind, loose, push, uploads, relay, server, sessions, usage
 
 
 def write(path, data):
@@ -829,6 +831,91 @@ class AgentsTest(unittest.TestCase):
                 self.assertEqual([i["role"] for i in found["items"]], ["prompt", "tool", "reply"])
                 with self.assertRaises(KeyError):
                     agents.detail(Path(tmp), "s", "../a1", busy=False)
+
+
+class AntigravityTest(unittest.TestCase):
+    UUID = "0a1b2c3d-1111-2222-3333-444455556666"
+    SID = "agy:" + UUID
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.home = Path(self.tmp.name)
+        root = self.home / ".gemini/antigravity"
+        logs = root / "brain" / self.UUID / ".system_generated/logs"
+        logs.mkdir(parents=True)
+        self.log = logs / "transcript.jsonl"
+        self.say(
+            {"step_index": 0, "source": "USER_EXPLICIT", "type": "USER_INPUT", "created_at": "2026-12-30T10:00:00Z",
+             "content": "<USER_REQUEST>\nFix the bug\n</USER_REQUEST>\n<ADDITIONAL_METADATA>x</ADDITIONAL_METADATA>"},
+            {"step_index": 1, "source": "MODEL", "type": "PLANNER_RESPONSE", "created_at": "2026-12-30T10:00:01Z",
+             "model": "gemini-x", "tool_calls": [
+                 {"name": "update_steps", "args": {"steps": json.dumps([{"title": "Look", "status": "in_progress"}])}},
+                 {"name": "run_command", "args": {"CommandLine": json.dumps("ls")}}]},
+            {"step_index": 2, "source": "MODEL", "type": "GENERIC", "content": "OK"},
+            {"step_index": 3, "source": "MODEL", "type": "GENERIC",
+             "content": "Created At: now\nCompleted At: now\na.py"},
+            {"step_index": 4, "source": "MODEL", "type": "PLANNER_RESPONSE", "created_at": "2026-12-30T10:00:09Z",
+             "content": "Done. See https://github.com/me/thing/pull/7"})
+        db = sqlite3.connect(root / "conversation_summaries.db")
+        db.execute("create table conversation_summaries (conversation_id, title, preview, last_modified_time, "
+                   "workspace_uris, status, non_top_level, parent_conversation_id, has_waiting_steps, "
+                   "not_fully_idle)")
+        db.execute("insert into conversation_summaries values (?,?,?,?,?,?,?,?,?,?)",
+                   (self.UUID, "Bug fix", "", "2026-12-30 10:00:09.000000+00:00",
+                    '["file:///tmp/my%20project"]', "CASCADE_RUN_STATUS_IDLE", 0, "", 0, 0))
+        db.commit()
+        db.close()
+        patch = mock.patch.object(antigravity, "STORE", self.home / "antigravity.json")
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.addCleanup(self.tmp.cleanup)
+
+    def say(self, *steps):
+        with open(self.log, "a") as f:
+            f.write("".join(json.dumps(s) + "\n" for s in steps))
+
+    def test_sessions_are_listed_beside_claude_ones(self):
+        [row] = sessions.list_sessions(self.home)
+        self.assertEqual((row["id"], row["app"], row["title"], row["folder"], row["status"], row["model"]),
+                         (self.SID, "antigravity", "Bug fix", "my project", "idle", "gemini-x"))
+        self.assertEqual([p["number"] for p in row["prs"]], [7])
+
+    def test_chat_with_plan_and_tool_output(self):
+        found = sessions.messages(self.home, self.SID)
+        self.assertEqual([m["role"] for m in found], ["user", "plan", "tool", "assistant"])
+        self.assertEqual(found[0]["text"], "Fix the bug")
+        self.assertEqual((found[2]["name"], found[2]["input"]["command"], found[2]["output"]), ("Bash", "ls", "a.py"))
+
+    def test_an_id_cannot_leave_its_folder(self):
+        for bad in ("agy:../../etc", "agy:" + "-" * 36, self.UUID):
+            with self.assertRaises(KeyError):
+                antigravity.messages(self.home, bad)
+
+    def test_busy_chat_is_not_sent_to(self):
+        rows = [{"id": self.SID, "app": "antigravity", "status": "busy", "name": self.SID}]
+        with self.assertRaises(relay.RelayError):
+            relay.target(rows, self.SID)
+        self.assertEqual(relay.target([dict(rows[0], status="idle")], self.SID), self.SID)
+
+    def test_refused_after_arriving_is_never_sent_again(self):
+        def command(arguments, folder):
+            self.say({"step_index": 5, "type": "USER_INPUT", "content": "<USER_REQUEST>\nhello\n</USER_REQUEST>"})
+            out, err = tempfile.TemporaryFile(), tempfile.TemporaryFile()
+            out.write(b'{"status":"ERROR","error":"Permission denied https://x"}\n')
+            process = mock.Mock(returncode=3)
+            process.poll.return_value = 3
+            return process, out, err
+
+        with mock.patch.object(antigravity, "_command", command):
+            with self.assertRaises(relay.RelayError) as caught:
+                antigravity.send(self.SID, "hello", self.home)
+        self.assertTrue(caught.exception.delivered)
+        self.assertIn("Permission denied", str(caught.exception))
+        self.assertNotIn("https://", str(caught.exception))
+        for thread in threading.enumerate():
+            if thread is not threading.current_thread() and thread.daemon:
+                thread.join(2)
+        self.assertEqual(sessions.messages(self.home, self.SID)[-2]["role"], "relayed")
 
 
 if __name__ == "__main__":
