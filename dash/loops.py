@@ -14,7 +14,7 @@ import threading
 import time
 from pathlib import Path
 
-from dash import antigravity, relay, system
+from dash import antigravity, codex, relay, system
 
 STORE = Path.home() / ".claude-dash/loops.json"
 POLL = 10
@@ -178,8 +178,8 @@ def judge(goal, calls, reply):
     """("met" | "not" | "blocked", reason), from a small model that did not do the work."""
     asked = ("<goal>\n%s\n</goal>\n<calls>\n%s\n</calls>\n<reply>\n%s\n</reply>"
              % (goal, evidence(calls), reply[-SEEN_REPLY:]))
-    if not system.find_claude():  # an Antigravity-only computer
-        text = antigravity.ask(CHECK_SYSTEM, asked)
+    if not system.find_claude():  # a computer without Claude
+        text = (codex if codex.find_codex() else antigravity).ask(CHECK_SYSTEM, asked)
     else:
         result = relay._claude(
             ["--system-prompt", CHECK_SYSTEM, "--tools", "", "--strict-mcp-config",

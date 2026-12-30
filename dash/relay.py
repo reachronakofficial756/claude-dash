@@ -9,7 +9,7 @@ class RelayError(Exception):
     delivered = False  # the message arrived, so it must not be sent again
 
 
-from dash import antigravity  # noqa: E402  (it needs RelayError, above)
+from dash import antigravity, codex  # noqa: E402  (they need RelayError, above)
 
 
 def find_claude():
@@ -24,6 +24,8 @@ def target(rows, session_id):
     row = next((r for r in rows if r["id"] == session_id), None)
     if not row or row["status"] == "stopped" or not row.get("name"):
         raise RelayError("Session is not running. Open it in the desktop app first.")
+    if codex.owns(session_id):
+        return session_id  # a chat open in the Codex app takes a queued message even while busy
     if antigravity.owns(session_id):
         if row["status"] == "busy":
             raise RelayError("Antigravity is still working on this chat. Use Send later.")
@@ -90,6 +92,8 @@ def suggest(items, session_id=""):
     chat = excerpt(items)
     if not chat:
         raise RelayError("Nothing to base a suggestion on yet.")
+    if codex.owns(session_id):
+        return codex.ask(SUGGEST_SYSTEM, "<chat>\n%s\n</chat>\nThe user's next message:" % chat)[:500]
     if antigravity.owns(session_id):
         return antigravity.ask(SUGGEST_SYSTEM, "<chat>\n%s\n</chat>\nThe user's next message:" % chat)[:500]
     result = _claude(
@@ -164,6 +168,8 @@ def _reply(output):
 def send(name, message):
     if antigravity.owns(name):
         return antigravity.send(name, message)
+    if codex.owns(name):
+        return codex.send(name, message)
     prompt = "Target: %s\n<<<MESSAGE\n%s\nMESSAGE>>>" % (name, message)
     # No connectors, settings or other tools: the relay only needs to pass one message on.
     args = ["--system-prompt", SEND_SYSTEM, "--strict-mcp-config", "--setting-sources", "",

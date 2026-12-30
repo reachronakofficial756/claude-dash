@@ -17,5 +17,6 @@ Thanks for helping. Windows testing is the most useful thing right now.
 | `dash/cli.py`, `dash/service.py` | The `claude-dash` command and running in the background |
 | `dash/sessions.py` | Reads the desktop app's sessions. Never writes |
 | `dash/antigravity.py` | Reads Antigravity chats and continues them with `agy` |
+| `dash/codex.py` | Reads Codex chats and continues them with `codex` |
 | `dash/relay.py` | Sends a message through a headless `claude` call |
 | `dash/static/index.html` | The phone page |

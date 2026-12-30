@@ -11,7 +11,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-from dash import REPO, __version__, antigravity, link, push, server, service, system
+from dash import REPO, __version__, antigravity, codex, link, push, server, service, system
 
 ARCHIVE = "https://github.com/%s/archive/refs/heads/main.zip" % REPO
 HTTPS_PORT = 8443
@@ -162,13 +162,35 @@ def check_antigravity(fix=False):
              "Run: %s   (it said: %s)" % (command, said[:120]))
 
 
+def has_codex():
+    return codex.installed() or bool(codex.find_codex())
+
+
+def check_codex(fix=False):
+    """Whether the phone can read Codex's chats and send to them."""
+    program = codex.find_codex()
+    if not program:
+        warn("Codex chats found, but not the `codex` command: you can read chats, but not send",
+             "Install the Codex app or CLI, then run: claude-dash doctor")
+        return
+    signed_in, said = codex.signed_in()
+    if not signed_in and fix and confirm("Codex's command line is not logged in. Log in now?"):
+        log_in(program, "login")
+        signed_in, said = codex.signed_in()
+    if signed_in:
+        ok("Codex found and logged in")
+    else:
+        warn("Codex is not logged in: you can read chats, but not send messages",
+             'Run: "%s" login   (it said: %s)' % (program, said[:120]))
+
+
 def check_apps(fix=False):
-    """Claude, Antigravity or both. Returns False if there is neither."""
-    claude, other = system.find_claude(), has_antigravity()
-    if not claude and not other:
-        bad("Neither the Claude desktop app nor Antigravity was found",
-            "Install https://claude.ai/download or https://antigravity.google, open a chat once, "
-            "then try again.")
+    """Claude, Codex, Antigravity or any mix. Returns False if there is none."""
+    claude, other, third = system.find_claude(), has_antigravity(), has_codex()
+    if not claude and not other and not third:
+        bad("No Claude, Codex or Antigravity was found",
+            "Install https://claude.ai/download, https://openai.com/codex or https://antigravity.google, "
+            "open a chat once, then try again.")
         return False
     if claude:
         ok("Claude found")
@@ -181,6 +203,8 @@ def check_apps(fix=False):
             ok("Claude logged in" + (" as " + email if email else ""))
         else:
             warn("Claude is not logged in: you can read sessions, but not send messages", "Run: " + command)
+    if third:
+        check_codex(fix)
     if other:
         check_antigravity(fix)
     return True
@@ -352,7 +376,7 @@ def cmd_doctor(args):
     elif count:
         ok("Server is running and sees %d sessions" % count)
     elif ready:
-        warn("Server is running but sees no sessions", "Open a chat in the Claude desktop app or Antigravity.")
+        warn("Server is running but sees no sessions", "Open a chat in Claude, Codex or Antigravity.")
     report_phone(config, link.check(), count is not None)
     if firewall_on():
         warn("The macOS firewall is on", "If the phone cannot connect: System Settings → Network → "
@@ -504,7 +528,7 @@ COMMANDS = [
 
 def build_parser():
     parser = argparse.ArgumentParser(
-        prog="claude-dash", description="See and prompt your Claude Code and Antigravity sessions from your phone.",
+        prog="claude-dash", description="See and prompt your Claude Code, Codex and Antigravity sessions from your phone.",
         epilog="First time? Run: claude-dash setup")
     parser.add_argument("--version", action="version", version=__version__)
     subs = parser.add_subparsers(dest="command", metavar="command")

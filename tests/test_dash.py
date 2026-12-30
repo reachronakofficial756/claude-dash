@@ -11,7 +11,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from dash import antigravity, link, service, cli, system, agents, loops, pulls, later, newchat, rewind, loose, push, uploads, relay, server, sessions, usage
+from dash import antigravity, codex, link, service, cli, system, agents, loops, pulls, later, newchat, rewind, loose, push, uploads, relay, server, sessions, usage
 
 
 def write(path, data):
@@ -923,6 +923,85 @@ class AntigravityTest(unittest.TestCase):
             if thread is not threading.current_thread() and thread.daemon:
                 thread.join(2)
         self.assertEqual(sessions.messages(self.home, self.SID)[-2]["role"], "relayed")
+
+
+class CodexTest(unittest.TestCase):
+    UUID = "01a2c885-d843-79a3-9b27-65825c107550"
+    SID = "codex:" + UUID
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.home = Path(tmp.name)
+        (self.home / ".codex").mkdir()
+        patch = mock.patch.object(codex, "STORE", self.home / "codex.json")
+        patch.start()
+        self.addCleanup(patch.stop)
+        now = int(time.time() * 1000)
+        self.sql("state_5", "create table threads (id, title, name, cwd, model, source, thread_source, archived, "
+                            "updated_at, updated_at_ms, rollout_path)",
+                 "create table thread_spawn_edges (parent_thread_id, child_thread_id)")
+        for uuid, who in ((self.UUID, "user"), ("01a2c885-0000-79a3-9b27-65825c107550", "guardian_review")):
+            self.sql("state_5", ("insert into threads values (?,?,?,?,?,?,?,0,?,?,?)",
+                                 (uuid, "Fix it", None, "/x/my project", "m", "vscode", who, now // 1000, now, "")))
+        self.sql("thread_history_1",
+                 "create table thread_items (thread_id, turn_id, item_id, rollout_ordinal, updated_at_ordinal, "
+                 "created_at_ms, item_type, item_json)",
+                 "create table thread_turns (thread_id, turn_id, rollout_ordinal, status, error_json, started_at, "
+                 "completed_at)")
+        items = [{"type": "userMessage", "content": [{"type": "text", "text": "Fix the bug"}]},
+                 {"type": "commandExecution", "command": "ls", "aggregatedOutput": "a", "exitCode": 1},
+                 {"type": "fileChange", "changes": [{"path": "a.py", "kind": {"type": "add"}, "diff": "+1"}]},
+                 {"type": "agentMessage", "text": "See https://github.com/o/r/pull/7"}]
+        for n, item in enumerate(items):
+            self.sql("thread_history_1", ("insert into thread_items values (?,?,?,?,?,?,?,?)",
+                                          (self.UUID, "t1", "i%d" % n, n, n, now, item["type"], json.dumps(item))))
+        self.sql("thread_history_1", ("insert into thread_turns values (?,?,?,?,?,?,?)",
+                                      (self.UUID, "t1", 1, "completed", None, 0, 0)))
+
+    def sql(self, name, *statements):
+        db = sqlite3.connect(str(self.home / ".codex" / (name + ".sqlite")))
+        for statement in statements:
+            db.execute(*statement) if isinstance(statement, tuple) else db.execute(statement)
+        db.commit()
+        db.close()
+
+    def test_reads_only_the_persons_chats(self):
+        [row] = codex.list_sessions(self.home)
+        self.assertEqual((row["id"], row["app"], row["title"], row["folder"], row["status"]),
+                         (self.SID, "codex", "Fix it", "my project", "idle"))
+        self.assertEqual(row["prs"][0]["number"], 7)
+        found = codex.messages(self.home, self.SID)
+        self.assertEqual([(m["role"], m.get("name")) for m in found],
+                         [("user", None), ("tool", "Bash"), ("tool", "Write"), ("assistant", None)])
+        self.assertTrue(found[1]["error"])
+        for bad in ("codex:../../etc", "codex:" + "-" * 36, self.UUID):
+            with self.assertRaises(KeyError):
+                codex.messages(self.home, bad)
+
+    def test_an_open_chat_is_queued_and_a_closed_one_resumed_without_full_access(self):
+        with mock.patch.object(codex, "_opened", lambda home, uuid: True), \
+                mock.patch.object(codex, "_queue") as queue:
+            codex.send(self.SID, "hello", self.home)
+        queue.assert_called_once_with(self.UUID, "hello")
+        started = []
+
+        def spawn(arguments, prompt, folder):
+            started.append((arguments, prompt))
+            raise relay.RelayError("stop here")
+
+        with mock.patch.object(codex, "_opened", lambda home, uuid: False), \
+                mock.patch.object(codex, "_spawn", spawn), \
+                mock.patch.dict(codex.config, {"codex_sandbox": "danger-full-access"}):
+            with self.assertRaises(relay.RelayError):
+                codex.send(self.SID, "--help", self.home)
+        arguments, prompt = started[0]
+        self.assertIn('sandbox_mode="workspace-write"', arguments)
+        self.assertEqual((arguments[-1], prompt), ("-", "--help"))  # never read as an option
+
+    def test_reset_times_can_be_read_back(self):
+        when = time.time() + 3600
+        self.assertAlmostEqual(later.reset_at(codex._when(when)), when, delta=60)
 
 
 if __name__ == "__main__":

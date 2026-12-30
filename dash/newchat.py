@@ -7,7 +7,7 @@ import subprocess
 import urllib.parse
 from pathlib import Path
 
-from dash import antigravity, sessions, system
+from dash import antigravity, codex, sessions, system
 
 MAX_TEXT = 4000
 
@@ -55,7 +55,8 @@ def folders(path="", home=Path.home(), app="claude"):
     except OSError:  # macOS can refuse to list Desktop, Documents or Downloads
         error = "This computer did not allow that folder to be listed."
     return {"path": str(real), "parent": "" if real == root else str(real.parent), "home": str(root),
-            "folders": sorted(names, key=str.lower), "projects": antigravity.projects(home) if app == "antigravity" else _projects(home), "error": error}
+            "folders": sorted(names, key=str.lower), "projects": {"antigravity": antigravity, "codex": codex}[app].projects(home)
+            if app in ("antigravity", "codex") else _projects(home), "error": error}
 
 
 def make_folder(parent, name, home=Path.home(), app="claude"):
@@ -86,6 +87,15 @@ def start_antigravity(text, folder, home=Path.home()):
         raise NewChatError("Write a first message of up to %d characters." % MAX_TEXT)
     _allowed(folder, antigravity.projects(home), home)
     return antigravity.start(text, folder, home), folder
+
+
+def start_codex(text, folder, home=Path.home()):
+    """Codex can start the chat at once too: (session id, folder)."""
+    text = text.strip()
+    if not text or len(text) > MAX_TEXT:
+        raise NewChatError("Write a first message of up to %d characters." % MAX_TEXT)
+    _allowed(folder, codex.projects(home), home)
+    return codex.start(text, folder, home), folder
 
 
 def open_chat(text, folder, home=Path.home()):

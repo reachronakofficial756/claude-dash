@@ -34,10 +34,28 @@
   .field { width:100%; background:var(--card); border:1px solid var(--line); border-radius:12px; padding:11px 14px; }
   .primary { background:var(--accent); color:#fff; border-radius:12px; padding:11px 18px; font-weight:600; }
   #login { display:grid; gap:10px; padding-top:24px; }
-  #apps { display:flex; gap:4px; padding:4px; margin:10px 0; background:var(--soft); border-radius:12px; }
+  /* switcher: one pill slides under the chosen app; it stays in reach while scrolling */
+  #apps { position:sticky; top:calc(8px + env(safe-area-inset-top)); z-index:5; display:flex; padding:4px; margin:0 0 var(--s3, 12px);
+          background:color-mix(in srgb, var(--card) 86%, transparent); border:1px solid var(--line); border-radius:99px;
+          -webkit-backdrop-filter:blur(16px); backdrop-filter:blur(16px); box-shadow:0 6px 20px rgba(0,0,0,.16); }
   #apps[hidden] { display:none; }
-  #apps button { flex:1; min-height:38px; border:0; border-radius:9px; background:none; font-weight:600; }
-  #apps button[aria-pressed=true] { background:var(--card); color:var(--accent); box-shadow:0 1px 4px rgba(0,0,0,.2); }
+  #apps .thumb { position:absolute; top:4px; bottom:4px; left:4px; width:calc((100% - 8px) / var(--n, 3)); border-radius:99px;
+                 background:color-mix(in srgb, var(--accent) 16%, var(--card)); border:1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+                 transform:translateX(calc(var(--at, 0) * 100%)); transition:transform .32s var(--out), background-color .32s, border-color .32s; }
+  #apps button { position:relative; flex:1 1 0; min-width:0; min-height:44px; display:flex; align-items:center; justify-content:center; gap:6px;
+                 border:0; border-radius:99px; background:none; font-size:13.5px; font-weight:600; color:var(--dim); }
+  #apps button[aria-pressed=true] { color:var(--ink); }
+  #apps button svg { flex:none; width:17px; height:17px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
+  #apps button[aria-pressed=true] svg { color:var(--accent); }
+  #apps button span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  #apps button b { flex:none; min-width:17px; height:17px; padding:0 4px; border-radius:99px; background:var(--accent); color:var(--bg); font-size:10.5px; line-height:17px; }
+  #apps button b:empty { display:none; }
+  @media (max-width:359px) { #apps button svg { display:none; } }
+  #list.from-left { animation:from-left .28s var(--out); }
+  #list.from-right { animation:from-right .28s var(--out); }
+  @keyframes from-left { from { opacity:0; transform:translateX(-28px); } }
+  @keyframes from-right { from { opacity:0; transform:translateX(28px); } }
+  @media (prefers-reduced-motion: reduce) { #apps .thumb { transition:none; } #list.from-left, #list.from-right { animation:none; } }
   #usage pre { margin:8px 0 0; white-space:pre-wrap; overflow-wrap:anywhere; font-size:12px; }
   .chips { display:flex; gap:8px; overflow-x:auto; padding:10px 0 2px; scrollbar-width:none; }
   .chips button { flex:none; padding:6px 13px; border-radius:99px; border:1px solid var(--line); font-size:13px; background:var(--card); }
@@ -470,6 +488,13 @@
   #fabs .fab:not(#jump) { flex:1 1 0; min-width:0; flex-direction:column; justify-content:center; gap:3px; height:52px; padding:0; border-radius:16px; font-size:11.5px; }
   #fabs .fab:not(#jump) svg { width:18px; height:18px; }
   #fabs #count, #fabs #agentCount, #fabs #redo::after { position:absolute; top:3px; right:6px; min-width:16px; height:16px; padding:0 4px; line-height:16px; font-size:10px; }
+  /* one accent at a time: it follows the chosen app */
+  :root[data-app=codex] { --accent:#0f7a68; --busy:#0f7a68; }
+  :root[data-app=antigravity] { --accent:#3461c9; --busy:#3461c9; }
+  @media (prefers-color-scheme: dark) {
+    :root[data-app=codex] { --accent:#4cc9ae; --busy:#4cc9ae; }
+    :root[data-app=antigravity] { --accent:#84a9ff; --busy:#84a9ff; }
+  }
 </style>
 </head>
 <body>
@@ -605,28 +630,56 @@ const linked = new URLSearchParams(location.hash.slice(1)).get('token');
 if (linked) { localStorage.setItem('token', linked); history.replaceState(null, '', location.pathname + location.search); }
 let token = localStorage.getItem('token'), filter = localStorage.getItem('filter') || '';
 const appOf = r => r.app || 'claude';
-let app = localStorage.getItem('app') === 'antigravity' ? 'antigravity' : 'claude';
+// the three apps, in switcher order, each with its own small mark
+const APPS = {
+  claude: ['Claude', 'M12 3v18M4.2 7.5l15.6 9M4.2 16.5l15.6-9'],
+  codex: ['Codex', 'M5 8l4 4-4 4M12 16h7'],
+  antigravity: ['Antigravity', 'M5 19c2-9 4-14 7-14s5 5 7 14M9 14h6']
+};
+const appName = key => (APPS[key] || APPS.claude)[0];
+const appFromId = id => id.startsWith('agy:') ? 'antigravity' : id.startsWith('codex:') ? 'codex' : 'claude';
+let app = APPS[localStorage.getItem('app')] ? localStorage.getItem('app') : 'claude';
 // the chosen app's sessions; with only one app on the computer there is nothing to choose
-const hasBoth = () => rows.some(r => appOf(r) === 'antigravity') && rows.some(r => appOf(r) === 'claude');
-const shownApp = () => hasBoth() ? app : rows.length ? appOf(rows[0]) : 'claude';
+const present = () => Object.keys(APPS).filter(a => rows.some(r => appOf(r) === a));
+const shownApp = () => present().includes(app) ? app : present()[0] || 'claude';
 const ofApp = () => rows.filter(r => appOf(r) === shownApp());
-// Antigravity chats can always be continued, so "Open" means open on the computer
+// Codex and Antigravity chats can always be continued, so "Open" means open on the computer
 const isOpen = r => r.status === 'idle' && (appOf(r) === 'claude' || r.open);
 function drawApps() {
-  $('apps').hidden = !hasBoth() || looseOpen;
-  $('apps').replaceChildren(...[['claude', 'Claude'], ['antigravity', 'Antigravity']].map(([key, name]) => {
-    const button = el('button', '', name);
-    button.type = 'button';
-    button.setAttribute('aria-pressed', key === app);
-    button.onclick = () => {
-      app = key; filter = ''; localStorage.setItem('app', key); localStorage.setItem('filter', '');
-      listStamp = ''; looseOpen = false;
-      $('newForm').hidden = true; $('newBtn').hidden = false;
-      updateHero(); drawApps(); drawList(); drawLoose();
-    };
-    return button;
-  }));
+  const list = present(), box = $('apps'), shown = shownApp();
+  box.hidden = list.length < 2 || looseOpen;
+  document.documentElement.dataset.app = shown;   // each app tints the page its own way
+  if (box.dataset.list !== list.join()) {   // rebuilt only when the apps change, so the pill can slide
+    box.dataset.list = list.join();
+    box.style.setProperty('--n', list.length || 1);
+    box.replaceChildren(el('i', 'thumb'), ...list.map(key => {
+      const button = el('button');
+      button.type = 'button';
+      button.dataset.app = key;
+      button.append(icon(APPS[key][1]), el('span', '', appName(key)), el('b'));
+      button.onclick = () => pickApp(key);
+      return button;
+    }));
+  }
+  box.style.setProperty('--at', Math.max(0, list.indexOf(shown)));
+  for (const button of box.querySelectorAll('button')) {
+    const working = rows.filter(r => appOf(r) === button.dataset.app && r.status === 'busy').length;
+    button.setAttribute('aria-pressed', button.dataset.app === shown);
+    button.setAttribute('aria-label', appName(button.dataset.app) + (working ? ', ' + working + ' working' : ''));
+    button.lastChild.textContent = working || '';
+  }
 }
+function pickApp(key) {
+  const list = present(), from = list.indexOf(shownApp()), to = list.indexOf(key);
+  if (from === to) return;
+  app = key; filter = ''; localStorage.setItem('app', key); localStorage.setItem('filter', '');
+  listStamp = ''; looseOpen = false;
+  $('newForm').hidden = true; $('newBtn').hidden = false;
+  drawApps(); updateHero(); drawList(); drawLoose();
+  $('list').classList.remove('from-left', 'from-right'); void $('list').offsetWidth;
+  $('list').classList.add(to > from ? 'from-right' : 'from-left');
+}
+
 let rows = [], current = null, timer, turn = 0, seen = '', listStamp = '';
 let cache = new Map(), log = [], next_ = null, sending = false, outgoing = null, points = [], queued = [];
 
@@ -1078,7 +1131,7 @@ function card(r) {
   const kind = r.status === 'busy' ? 'hot' : need ? 'need' : isOpen(r) ? 'open' : 'off';
   const node = el('div', 'card ' + kind), top = el('div', 'top'), state = el('span', 'state'), foot = el('div', 'foot');
   node.dataset.id = r.machine + r.id;
-  state.append(el('span', 'dot ' + r.status), el('span', '', { hot: 'Working', need: 'Needs you', open: 'Open', off: appOf(r) === 'antigravity' ? 'Idle' : 'Stopped' }[kind]));
+  state.append(el('span', 'dot ' + r.status), el('span', '', { hot: 'Working', need: 'Needs you', open: 'Open', off: appOf(r) === 'claude' ? 'Stopped' : 'Idle' }[kind]));
   top.append(state, el('span', 'when', ago(r.lastActivityAt)), pinButton(r));
   node.append(top, el('div', 'name', r.title));
   if (need) { const ask = el('div', 'detail need'); ask.append(el('span', '', need)); node.append(ask); }
@@ -1250,13 +1303,13 @@ function show() {
     return;
   }
   document.body.classList.remove('at-home');
+  document.documentElement.dataset.app = appOf(current);
   onMove();
   const elsewhere = appOf(current) === 'antigravity' && current.open && 'open on computer: it may not show your message until reopened';
   $('sub').textContent = [group(current), current.folder, current.model, current.status, elsewhere].filter(Boolean).join(' · ');
   drawPrs();
   drawRedo();
-  const antigravity = appOf(current) === 'antigravity';
-  $('loopText').textContent = (antigravity ? 'Antigravity' : 'Claude') + ' understands, does the work, verifies and fixes, round after round, until the goal is met.';
+  $('loopText').textContent = appName(appOf(current)) + ' understands, does the work, verifies and fixes, round after round, until the goal is met.';
   const running = current.status !== 'stopped';
   $('go').disabled = !running || sending;
   $('suggest').hidden = !running;
@@ -1723,7 +1776,7 @@ function icon(path) {
   return svg;
 }
 function drawLoose() {
-  const ends = loose.filter(x => (x.id.startsWith('agy:') ? 'antigravity' : 'claude') === shownApp());
+  const ends = loose.filter(x => appFromId(x.id) === shownApp());
   if (!ends.length) looseOpen = looseOpen && loose.length > 0;
   $('looseBtn').hidden = !ends.length && !looseOpen;
   $('looseBtn').replaceChildren(...(looseOpen ? [el('span', '', '‹ Sessions')] : [icon(THREAD), el('b', '', ends.length > 99 ? '99+' : ends.length)]));
@@ -1732,7 +1785,7 @@ function drawLoose() {
   $('looseBtn').title = 'Loose ends';
   $('loose').hidden = !looseOpen;
   $('searchBox').hidden = $('chips').hidden = $('list').hidden = looseOpen;
-  $('apps').hidden = looseOpen || !hasBoth();
+  $('apps').hidden = looseOpen || present().length < 2;
   $('loose').replaceChildren(el('h2', '', 'Loose ends · ' + ends.length), el('p', '', 'Things your chats left unfinished.'),
     ...(ends.length ? ends.map(looseCard) : [el('div', 'empty', 'Nothing left hanging.')]));
 }
@@ -1826,7 +1879,7 @@ let working = 0, skyFrame = 0, sky = null;
 
 function updateHero() {
   working = ofApp().filter(r => r.status === 'busy').length;
-  $('heroText').textContent = rows.length ? working + ' working · ' + ofApp().filter(isOpen).length + ' open'
+  $('heroText').textContent = rows.length ? (present().length > 1 ? appName(shownApp()) + ' · ' : '') + working + ' working · ' + ofApp().filter(isOpen).length + ' open'
     : 'Your coding sessions, on your phone.';
   drawSky(performance.now());
 }
@@ -2043,10 +2096,10 @@ function pickMac(machine) {
   browse('');
 }
 $('newBtn').onclick = () => {
-  const antigravity = shownApp() === 'antigravity';
-  $('newHint').textContent = antigravity ? 'This starts the chat on that computer straight away.'
+  const atOnce = shownApp() !== 'claude';
+  $('newHint').textContent = atOnce ? 'This starts the ' + appName(shownApp()) + ' chat on that computer straight away.'
     : 'This opens the chat in the Claude app on that computer with your message filled in. You press Send there.';
-  $('newGo').textContent = antigravity ? 'Start chat' : 'Open on computer';
+  $('newGo').textContent = atOnce ? 'Start chat' : 'Open on computer';
   const machines = [...new Set(ofApp().map(r => r.machine))];
   $('newMachines').replaceChildren(...machines.map(m => {
     const b = el('button', '', m);
@@ -2087,7 +2140,7 @@ $('newForm').onsubmit = async e => {
     const which = shownApp();
     await api('/api/new', { machine: newMac, text: $('newText').value, folder: chosen, app: which });
     $('newText').value = '';
-    $('newNote').textContent = which === 'antigravity' ? 'Started. It appears in the list in a moment.'
+    $('newNote').textContent = which !== 'claude' ? 'Started. It appears in the list in a moment.'
       : 'Opened on ' + (newMac || 'the computer') + '. Press Send there to start it.';
   } catch (error) {
     $('newNote').textContent = error.message;
@@ -2095,6 +2148,17 @@ $('newForm').onsubmit = async e => {
     $('newGo').disabled = false;
   }
 };
+
+let swipe = null;
+$('list').addEventListener('touchstart', e => { swipe = e.touches.length === 1 ? { x: e.touches[0].clientX, y: e.touches[0].clientY } : null; }, { passive: true });
+$('list').addEventListener('touchend', e => {
+  if (!swipe) return;
+  const dx = e.changedTouches[0].clientX - swipe.x, dy = e.changedTouches[0].clientY - swipe.y, list = present();
+  swipe = null;
+  if (Math.abs(dx) < 70 || Math.abs(dx) < Math.abs(dy) * 2) return;
+  const next = list[list.indexOf(shownApp()) + (dx < 0 ? 1 : -1)];
+  if (next) pickApp(next);
+}, { passive: true });
 
 initSky();
 requestAnimationFrame(animate);

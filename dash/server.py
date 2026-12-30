@@ -14,7 +14,7 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from dash import agents, antigravity, later, link, loops, loose, newchat, pulls, push, relay, rewind, sessions, system, uploads, usage
+from dash import agents, antigravity, codex, later, link, loops, loose, newchat, pulls, push, relay, rewind, sessions, system, uploads, usage
 
 PORT = 8787
 MAX_MESSAGE = 8000
@@ -319,6 +319,9 @@ class Handler(BaseHTTPRequestHandler):
                 if data.get("app") == "antigravity":
                     sid, folder = newchat.start_antigravity(str(data.get("text", "")), str(data.get("folder", "")))
                     return self.reply(200, {"folder": folder, "id": sid})
+                if data.get("app") == "codex":
+                    sid, folder = newchat.start_codex(str(data.get("text", "")), str(data.get("folder", "")))
+                    return self.reply(200, {"folder": folder, "id": sid})
                 folder = newchat.open_chat(str(data.get("text", "")), str(data.get("folder", "")))
                 return self.reply(200, {"folder": folder})
             if url.path == "/api/rewind" and body is not None:
@@ -383,7 +386,7 @@ def follow_tailscale(port, wait=5):
 
 def main():
     Handler.config = load_config()
-    antigravity.config = Handler.config
+    antigravity.config = codex.config = Handler.config
     port = port_of(Handler.config)
     try:
         local = Server(("127.0.0.1", port), Handler)

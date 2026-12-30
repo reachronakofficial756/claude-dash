@@ -5,7 +5,7 @@ import os
 import plistlib
 from pathlib import Path
 
-from dash import antigravity, system
+from dash import antigravity, codex, system
 
 TAIL_BYTES = 3_000_000
 TEXT_LIMIT = 20_000
@@ -94,6 +94,7 @@ def list_sessions(home=Path.home()):
             "app": "claude",
         })
     rows += antigravity.list_sessions(home)
+    rows += codex.list_sessions(home)
     return sorted(rows, key=lambda r: r["lastActivityAt"], reverse=True)
 
 
@@ -109,6 +110,8 @@ def folder_of(home, session_id):
     """The full project folder of a session."""
     if antigravity.owns(session_id):
         return antigravity.folder_of(home, session_id)
+    if codex.owns(session_id):
+        return codex.folder_of(home, session_id)
     for data in _records(home):
         if data["sessionId"] == session_id:
             return data.get("cwd") or ""
@@ -194,6 +197,8 @@ def image(home, session_id, call, index):
     """One image a tool call returned, as {type, data} with base64 data."""
     if antigravity.owns(session_id):
         return antigravity.image(home, session_id, call, index)
+    if codex.owns(session_id):
+        return codex.image(home, session_id, call, index)
     path = _transcript_path(home, session_id)
     if not path or not call or index < 0:
         raise KeyError(call)
@@ -215,6 +220,8 @@ def image(home, session_id, call, index):
 def messages(home, session_id, limit=300):
     if antigravity.owns(session_id):
         return antigravity.messages(home, session_id, limit)
+    if codex.owns(session_id):
+        return codex.messages(home, session_id, limit)
     path = _transcript_path(home, session_id)
     if not path:
         return []
@@ -328,5 +335,7 @@ def version(home, session_id):
     """Changes whenever the transcript does."""
     if antigravity.owns(session_id):
         return antigravity.version(home, session_id)
+    if codex.owns(session_id):
+        return codex.version(home, session_id)
     path = _transcript_path(home, session_id)
     return "%d" % os.path.getsize(path) if path else "0"
