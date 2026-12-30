@@ -39,6 +39,19 @@ Setup also asks you to log in to Claude's command line once. That login is what 
 a real machine**; reports and fixes are very welcome. Sending messages on Windows needs a recent
 Claude Code (2.1.234 or newer).
 
+## Page not opening on your phone?
+
+Run `claude-dash doctor` on the computer. It checks each of these and tells you what to fix.
+
+| What you see | Usual cause |
+|---|---|
+| The page never loads | Tailscale is switched off on the phone, or the phone uses another account |
+| The page never loads, Tailscale is on | Another VPN on the phone (only one can be on), the computer is asleep, or its firewall blocks Python |
+| "Wrong token" | An old link. Run `claude-dash phone` and scan again |
+| "Cannot reach your computer" | It went to sleep, Tailscale disconnected, or Claude Dash was stopped |
+
+Setup waits for your phone to connect and says what to check if it does not.
+
 ## Commands
 
 | Command | What it does |

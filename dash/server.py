@@ -14,7 +14,7 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from dash import agents, later, loops, loose, newchat, pulls, push, relay, rewind, sessions, system, uploads, usage
+from dash import agents, later, link, loops, loose, newchat, pulls, push, relay, rewind, sessions, system, uploads, usage
 
 PORT = 8787
 MAX_MESSAGE = 8000
@@ -209,6 +209,12 @@ class Handler(BaseHTTPRequestHandler):
         query = dict(urllib.parse.parse_qsl(url.query))
         if not self.authorized():
             return self.reply(401, {"error": "Wrong token"})
+        if link.is_phone(self.client_address[0], self.server.server_address[0],
+                         self.headers.get("User-Agent", "")):
+            try:
+                link.SEEN.touch(mode=0o600)
+            except OSError:
+                pass
         try:
             if url.path == "/api/sessions" and body is None:
                 return self.reply(200, self.all_sessions(query.get("local") == "1"))
@@ -343,27 +349,34 @@ class Handler(BaseHTTPRequestHandler):
         self.handle_api(self.rfile.read(length))
 
 
-def add_tailscale(servers, port, wait=20):
-    """Tailscale may not be up yet when the server starts at login, so keep looking for it."""
+def follow_tailscale(port, wait=5):
+    """Listen on the Tailscale address whenever there is one. It can appear after the server
+    starts (at login), or change when Tailscale is signed in to another account."""
+    server, current, complained = None, None, None
     while True:
         ip = system.tailscale_ip()
-        if ip:
+        if ip and ip != current:
             try:
-                server = Server((ip, port), Handler)
-            except OSError:
-                pass
+                fresh = Server((ip, port), Handler)
+            except OSError as error:
+                if complained != ip:
+                    complained = ip
+                    print("Cannot listen on %s:%d yet (%s)" % (ip, port, error.strerror), flush=True)
             else:
-                servers.append(server)
+                if server:
+                    server.shutdown()
+                    server.server_close()
+                server, current = fresh, ip
+                threading.Thread(target=server.serve_forever, daemon=True).start()
                 print("http://%s:%d" % (ip, port), flush=True)
-                return server.serve_forever()
-        time.sleep(wait)
+        time.sleep(30 if current else wait)
 
 
 def main():
     Handler.config = load_config()
     port = port_of(Handler.config)
     try:
-        servers = [Server(("127.0.0.1", port), Handler)]
+        local = Server(("127.0.0.1", port), Handler)
     except OSError:
         sys.exit("Port %d is in use. Is Claude Dash already running? Try `claude-dash status`." % port)
     me = Handler.__new__(Handler)  # only its session helpers are used, not a request
@@ -391,12 +404,12 @@ def main():
     if not system.tailscale_ip():
         print("Waiting for Tailscale: reachable from this computer only for now.", flush=True)
     print("Token is in %s" % CONFIG, flush=True)
-    threading.Thread(target=add_tailscale, daemon=True, args=(servers, port)).start()
+    threading.Thread(target=follow_tailscale, daemon=True, args=(port,)).start()
     PIDFILE.write_text(str(os.getpid()))
     if Handler.config.get("keep_awake", True):
         system.keep_awake()
     try:
-        servers[0].serve_forever()
+        local.serve_forever()
     except KeyboardInterrupt:
         print("\nStopped.", flush=True)
     finally:

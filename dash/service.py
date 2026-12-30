@@ -5,6 +5,7 @@ import json
 import os
 import plistlib
 import signal
+import socket
 import subprocess
 import sys
 import time
@@ -27,10 +28,10 @@ class ServiceError(Exception):
     pass
 
 
-def probe(config):
+def probe(config, host="127.0.0.1"):
     """The number of sessions the running server reports, or None if it does not answer."""
     request = urllib.request.Request(
-        "http://127.0.0.1:%d/api/sessions?local=1" % server.port_of(config),
+        "http://%s:%d/api/sessions?local=1" % (host, server.port_of(config)),
         headers={"Authorization": "Bearer " + config["token"]})
     try:
         opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
@@ -38,6 +39,32 @@ def probe(config):
             return len(json.load(response)["sessions"])
     except (OSError, ValueError, KeyError, urllib.error.URLError):
         return None
+
+
+def port_taken(config):
+    try:
+        socket.create_connection(("127.0.0.1", server.port_of(config)), timeout=2).close()
+    except OSError:
+        return False
+    return True
+
+
+def last_log(lines=8):
+    try:
+        return "\n".join(LOG.read_text(encoding="utf-8", errors="replace").splitlines()[-lines:])
+    except OSError:
+        return ""
+
+
+def reachable(config, ip, seconds=15):
+    """Whether the server answers on the Tailscale address, giving it time to start listening."""
+    end = time.time() + seconds
+    while True:
+        if probe(config, ip) is not None:
+            return True
+        if time.time() > end:
+            return False
+        time.sleep(1)
 
 
 def _launchctl(*args):
@@ -117,6 +144,10 @@ def start(config):
     stop(config)
     if probe(config) is not None:
         raise ServiceError("Claude Dash is already running in a terminal. Press Ctrl-C there, then start again.")
+    if port_taken(config):
+        raise ServiceError("Another program is using port %d, or an older copy with a different token is "
+                           "running. Close it, or add \"port\": %d to %s."
+                           % (server.port_of(config), server.port_of(config) + 1, server.CONFIG))
     if LOG.exists() and LOG.stat().st_size > 1_000_000:
         LOG.unlink()
     LOG.touch(mode=0o600)
@@ -136,7 +167,7 @@ def start(config):
             subprocess.Popen([sys.executable, "-X", "utf8", "-m", "dash", "run"], stdout=log, stderr=log,
                              env=dict(os.environ, PYTHONPATH=str(ROOT)), start_new_session=True)
     if not _wait(config, up=True):
-        raise ServiceError("The server did not come up. See `claude-dash logs`.")
+        raise ServiceError("The server did not come up. Its log says:\n\n%s\n\nMore: claude-dash logs" % last_log())
 
 
 def stop(config):

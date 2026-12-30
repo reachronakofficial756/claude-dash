@@ -61,8 +61,13 @@ def tailscale(*args, timeout=10):
     # without this the Mac app's program opens the app instead, when not run from a terminal
     env = dict(os.environ, TAILSCALE_BE_CLI="1")
     try:
-        return subprocess.run([command, *args], env=env, capture_output=True, text=True, timeout=timeout, **QUIET)
-    except (OSError, subprocess.TimeoutExpired):
+        return subprocess.run([command, *args], env=env, capture_output=True, text=True, encoding="utf-8",
+                              errors="replace", timeout=timeout, **QUIET)
+    except subprocess.TimeoutExpired as error:  # keep what it said: it may be asking for something
+        said = [s.decode("utf-8", "replace") if isinstance(s, bytes) else s or ""
+                for s in (error.stdout, error.stderr)]
+        return subprocess.CompletedProcess([command, *args], None, *said)
+    except OSError:
         return None
 
 

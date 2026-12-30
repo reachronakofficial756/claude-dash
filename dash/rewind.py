@@ -69,7 +69,7 @@ def scan(folder, store=True):
             path = os.path.join(base, name)
             if _private(name) or os.path.islink(path) or not os.path.isfile(path):
                 continue
-            relative = os.path.relpath(path, folder)
+            relative = os.path.relpath(path, folder).replace(os.sep, "/")
             try:
                 info = os.stat(path)
                 if info.st_size > MAX_FILE:

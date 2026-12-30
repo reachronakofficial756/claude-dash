@@ -1174,15 +1174,26 @@ function toggleUsage(open) {
 }
 
 /* ---------- data ---------- */
+const UNREACHABLE = 'Cannot reach your computer. Check Tailscale is on (phone and computer), the computer is awake, and Claude Dash is running.';
 async function api(path, body) {
-  const res = await fetch(path, {
-    method: body ? 'POST' : 'GET',
-    headers: { Authorization: 'Bearer ' + token },
-    body: body && JSON.stringify(body)
-  });
+  let res;
+  try {
+    res = await fetch(path, {
+      method: body ? 'POST' : 'GET',
+      headers: { Authorization: 'Bearer ' + token },
+      body: body && JSON.stringify(body),
+      // reading gives up sooner than the browser would; sending can rightly take a while
+      signal: !body && AbortSignal.timeout ? AbortSignal.timeout(30000) : undefined
+    });
+  } catch (error) {
+    throw new Error(body ? 'Lost the connection, so this may or may not have gone through. Check the chat before trying again.' : UNREACHABLE);
+  }
   const data = await res.json().catch(() => ({}));
-  if (res.status === 401) { token = null; localStorage.removeItem('token'); }
-  if (!res.ok) throw new Error(data.error || 'Request failed');
+  if (res.status === 401) {
+    token = null; localStorage.removeItem('token');
+    throw new Error('Wrong token. Run "claude-dash phone" on your computer and scan the code again.');
+  }
+  if (!res.ok) throw new Error(data.error || 'Request failed (' + res.status + ')');
   return data;
 }
 

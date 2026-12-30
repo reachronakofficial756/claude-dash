@@ -9,7 +9,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from dash import cli, system, agents, loops, pulls, later, newchat, rewind, loose, push, uploads, relay, server, sessions, usage
+from dash import link, service, cli, system, agents, loops, pulls, later, newchat, rewind, loose, push, uploads, relay, server, sessions, usage
 
 
 def write(path, data):
@@ -311,11 +311,59 @@ class CliTest(unittest.TestCase):
         for name, run, _ in cli.COMMANDS:
             self.assertIs(parser.parse_args([name] + extra.get(name, [])).run, run)
 
-    def test_phone_link_carries_the_token_after_the_hash(self):
-        with mock.patch.object(system, "tailscale_ip", return_value="100.1.2.3"), \
+    def run_phone(self, found, running=True):
+        config = {"token": "abc", "port": 9000}
+        with mock.patch.object(link, "check", return_value=found), \
+                mock.patch.object(service, "probe", return_value=1 if running else None), \
+                mock.patch.object(service, "reachable", return_value=True), \
                 mock.patch("builtins.print") as printed:
-            cli.show_phone({"token": "abc", "port": 9000})
-        self.assertIn("http://100.1.2.3:9000/#token=abc", str(printed.call_args_list))
+            shown = cli.show_phone(config)
+        return shown, str(printed.call_args_list)
+
+    def test_phone_link_carries_the_token_after_the_hash(self):
+        shown, text = self.run_phone(link.Link("ok", "100.1.2.3", phones=[("p", True)]))
+        self.assertTrue(shown)
+        self.assertIn("http://100.1.2.3:9000/#token=abc", text)
+
+    def test_no_qr_code_that_cannot_work(self):
+        for state, (what, _) in link.PROBLEMS.items():
+            shown, text = self.run_phone(link.Link(state))
+            self.assertFalse(shown)
+            self.assertIn(what, text)
+        shown, text = self.run_phone(link.Link("ok", "100.1.2.3"), running=False)
+        self.assertFalse(shown)
+        self.assertIn("not running", text)
+
+    def test_a_broken_settings_file_is_explained(self):
+        with mock.patch.object(cli, "need_config", side_effect=json.JSONDecodeError("x", "", 0)), \
+                mock.patch("builtins.print") as printed, self.assertRaises(SystemExit):
+            cli.main(["status"])
+        self.assertIn("not valid JSON", str(printed.call_args_list))
+
+
+class LinkTest(unittest.TestCase):
+    def test_tailscale_states(self):
+        for backend, want in (("NeedsLogin", "logged_out"), ("Stopped", "off"), ("NeedsMachineAuth", "approval"),
+                              ("Running", "starting"), ("??", "unanswered")):
+            self.assertEqual(link.read({"BackendState": backend}).state, want)
+        found = link.read({"BackendState": "Running", "Self": {"TailscaleIPs": ["fd::1", "100.1.2.3"]},
+                           "Peer": {"a": {"OS": "iOS", "HostName": "ph", "Online": False},
+                                    "b": {"OS": "linux", "Online": True}}})
+        self.assertEqual((found.state, found.ip, found.phones), ("ok", "100.1.2.3", [("ph", False)]))
+        self.assertIn("switched off on your phone (ph)", link.phone_tips(found)[0])
+        self.assertIn("No phone", link.phone_tips(link.Link("ok"))[0])
+
+    def test_missing_and_silent_tailscale(self):
+        with mock.patch.object(system, "find_tool", return_value=None):
+            self.assertEqual(link.check().state, "missing")
+        with mock.patch.object(system, "find_tool", return_value="t"), \
+                mock.patch.object(system, "tailscale", return_value=None):
+            self.assertEqual(link.check().state, "unanswered")
+
+    def test_only_another_device_counts_as_the_phone(self):
+        self.assertTrue(link.is_phone("100.9.9.9", "100.1.1.1", "Mozilla/5.0"))
+        for client, agent in (("127.0.0.1", "x"), ("100.1.1.1", "x"), ("100.9.9.9", "Python-urllib/3.13")):
+            self.assertFalse(link.is_phone(client, "100.1.1.1", agent))
 
 
 class UploadsTest(unittest.TestCase):
@@ -326,7 +374,8 @@ class UploadsTest(unittest.TestCase):
             self.assertEqual([p.name for p in paths], ["zshrc", "a b.pdf"])
             self.assertTrue(all(p.parent.parent == root for p in paths))
             self.assertEqual(paths[0].read_bytes(), b"hi")
-            self.assertEqual(paths[0].stat().st_mode & 0o777, 0o600)
+            if not system.WINDOWS:  # Windows has no such file modes
+                self.assertEqual(paths[0].stat().st_mode & 0o777, 0o600)
 
     def test_too_many_too_big_or_broken_is_refused(self):
         big = base64.b64encode(b"x" * (uploads.MAX_BYTES + 1)).decode()
