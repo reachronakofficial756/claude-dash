@@ -31,9 +31,17 @@ UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f-]{27}")
 REQUEST = re.compile(r"<USER_REQUEST>\n?(.*?)\n?</USER_REQUEST>", re.S)
 STAMPS = re.compile(r"\A(?:(?:Created|Completed) At: [^\n]*\n)+")
 PR = re.compile(r"https://github\.com/([\w.-]+/[\w.-]+)/pull/(\d+)")
+_MODEL_SCOPE = (
+    r"aiplatform|vertex\s*ai|endpoints?\.predict|cloudcode|generativelanguage|"
+    r"generatecontent|model\s+(?:access|endpoint|predict)"
+)
+_DENIED = (
+    r"PERMISSION_DENIED|permission\b.{0,40}\bdenied|does not have permission|"
+    r"\b403\b.{0,40}(?:forbidden|permission|access)"
+)
 PERMISSION_ERROR = re.compile(
-    r"aiplatform\.endpoints\.predict|permission\b.{0,80}\bdenied|PERMISSION_DENIED|"
-    r"\b403\b.{0,40}(?:permission|forbidden|access)|not authorized|does not have permission",
+    r"aiplatform\.endpoints\.predict|aiplatform\.googleapis\.com|roles/aiplatform\.|"
+    r"(?:%s).{0,120}(?:%s)|(?:%s).{0,120}(?:%s)" % (_DENIED, _MODEL_SCOPE, _MODEL_SCOPE, _DENIED),
     re.I | re.S,
 )
 IMAGE_TYPES = ("image/png", "image/jpeg", "image/gif", "image/webp")

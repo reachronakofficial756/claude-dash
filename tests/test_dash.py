@@ -908,7 +908,7 @@ class AntigravityTest(unittest.TestCase):
         def command(arguments, folder):
             self.say({"step_index": 5, "type": "USER_INPUT", "content": "<USER_REQUEST>\nhello\n</USER_REQUEST>"})
             out, err = tempfile.TemporaryFile(), tempfile.TemporaryFile()
-            out.write(b'{"status":"ERROR","error":"Permission denied https://x"}\n')
+            out.write(b'{"status":"ERROR","error":"Permission \'aiplatform.endpoints.predict\' denied https://x"}\n')
             process = mock.Mock(returncode=3)
             process.poll.return_value = 3
             return process, out, err
@@ -917,7 +917,7 @@ class AntigravityTest(unittest.TestCase):
             with self.assertRaises(relay.RelayError) as caught:
                 antigravity.send(self.SID, "hello", self.home)
         self.assertTrue(caught.exception.delivered)
-        self.assertIn("Permission denied", str(caught.exception))
+        self.assertIn("aiplatform.endpoints.predict", str(caught.exception))
         self.assertIn("no model access", str(caught.exception))
         self.assertIn("agy logout", str(caught.exception))
         self.assertIn("roles/aiplatform.user", str(caught.exception))
@@ -926,6 +926,22 @@ class AntigravityTest(unittest.TestCase):
             if thread is not threading.current_thread() and thread.daemon:
                 thread.join(2)
         self.assertEqual(sessions.messages(self.home, self.SID)[-2]["role"], "relayed")
+
+    def test_tool_permission_errors_are_left_unchanged(self):
+        for said in (
+            "Permission denied, mkdir '/tmp/build'",
+            "not authorized to push",
+            "Permission denied (publickey)",
+            "EACCES: permission denied, open 'model.json'",
+            "Permission denied",
+        ):
+            self.assertEqual(antigravity._explain_error(said), said)
+            self.assertEqual(antigravity._error_text("Antigravity could not answer: " + said),
+                             "Antigravity could not answer: " + said)
+            with mock.patch.object(antigravity, "find_agy", return_value="agy"), \
+                    mock.patch.object(antigravity.subprocess, "run",
+                                      return_value=mock.Mock(returncode=1, stdout="", stderr=said)):
+                self.assertEqual(antigravity.check_model(["gemini-helium-low"]), ("error", said))
 
     def test_permission_error_is_explained_on_chat_and_card(self):
         raw = ("Antigravity could not answer: Permission 'aiplatform.endpoints.predict' denied "
