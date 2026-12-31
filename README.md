@@ -145,9 +145,10 @@ Good to know:
   excludes shell chaining/redirects (`; & | \` $ < >`); explicit `command(...)` entries pass through
   as-is. Run `claude-dash start` after changing the config.
 - If a chat is **open on the computer** (IDE or desktop app), there is no supported way for `agy` to
-  push a message into that open window so it refreshes live. Your message is saved to the chat, but
-  reopen the chat there to see it. Avoid typing in both at once. (On Windows, Claude Dash cannot
-  detect which Antigravity chats are open.)
+  push a message into that open window so it refreshes live. Your message is saved to it and answered,
+  but the open IDE chat does not refresh by itself. To see it, open the command palette in the IDE and
+  run **Developer: Reload Window** (or reopen the chat). Do this when nothing is running there, and
+  avoid typing in both at once. (On Windows, Claude Dash cannot detect which Antigravity chats are open.)
 - Current chats live in `~/.gemini/antigravity` (indexed by `conversation_summaries.db`). Older
   pre-migration IDE files in `~/.gemini/antigravity-ide` have no `conversation_summaries.db` and are
   not read.
