@@ -31,6 +31,11 @@ UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f-]{27}")
 REQUEST = re.compile(r"<USER_REQUEST>\n?(.*?)\n?</USER_REQUEST>", re.S)
 STAMPS = re.compile(r"\A(?:(?:Created|Completed) At: [^\n]*\n)+")
 PR = re.compile(r"https://github\.com/([\w.-]+/[\w.-]+)/pull/(\d+)")
+PERMISSION_ERROR = re.compile(
+    r"aiplatform\.endpoints\.predict|permission\b.{0,80}\bdenied|PERMISSION_DENIED|"
+    r"\b403\b.{0,40}(?:permission|forbidden|access)|not authorized|does not have permission",
+    re.I | re.S,
+)
 IMAGE_TYPES = ("image/png", "image/jpeg", "image/gif", "image/webp")
 
 config = {}           # set by the server: antigravity_model, antigravity_flags
@@ -209,7 +214,7 @@ def list_sessions(home=Path.home()):
         need = "Waiting for your approval at the computer" if row.get("has_waiting_steps") else None
         failed = errors.get(uuid)
         if failed and failed["at"] * 1000 >= at - 5000:
-            need = need or failed["text"]
+            need = need or _error_text(failed["text"])
         out.append({
             "id": PREFIX + uuid, "app": "antigravity", "title": _title(row), "profile": "Antigravity",
             "folder": os.path.basename(_folder(row)), "model": model or None, "lastActivityAt": at,
@@ -317,7 +322,9 @@ def messages(home, session_id, limit=300):
                     waiting.append(item)
                     added.append(item)
         elif kind == "ERROR_MESSAGE":
-            added.append({"role": "assistant", "text": "⚠ " + str(step.get("error") or content)[:600]})
+            raw = str(step.get("error") or content)
+            text = _explain_error(_clean_error(raw)) if PERMISSION_ERROR.search(raw) else raw
+            added.append({"role": "assistant", "text": "⚠ " + text[:600]})
         elif step.get("source") == "MODEL" and waiting:
             item = waiting.pop(0)
             if item:
@@ -333,7 +340,7 @@ def messages(home, session_id, limit=300):
     failed = state.get("errors", {}).get(uuid)
     last = _millis(out[-1]["at"]) / 1000 if out else 0
     if failed and failed["at"] >= last - 5:
-        out.append({"role": "assistant", "text": "⚠ " + failed["text"], "key": "failed.%d" % failed["at"],
+        out.append({"role": "assistant", "text": "⚠ " + _error_text(failed["text"]), "key": "failed.%d" % failed["at"],
                     "at": datetime.datetime.fromtimestamp(failed["at"], datetime.timezone.utc).isoformat()})
     return out[-limit:]
 
@@ -408,18 +415,53 @@ def _program():
     return found
 
 
+def _clean_error(text):
+    return re.sub(r"\s*Remediate access.*|https?://\S+", "", str(text).replace("error: ", ""), flags=re.S).strip()[:300]
+
+
+def _explain_error(said):
+    if "no model access" in said.lower() or not PERMISSION_ERROR.search(said):
+        return said
+    return (
+        "This Google account or project has no model access (%s). "
+        "Sign in again with `agy logout` then `agy login` using an account or project with access, "
+        "or ask your project admin for the Vertex AI User role (roles/aiplatform.user)." % said
+    )
+
+
+def _error_text(text):
+    prefix = "Antigravity could not answer: "
+    if text.startswith(prefix):
+        return prefix + _explain_error(text[len(prefix):])
+    return _explain_error(text)
+
+
+def _json_result(line):
+    """Parse a JSON object line, tolerating a leading warning prefix from `agy`."""
+    try:
+        parsed = json.loads(line)
+        return parsed if isinstance(parsed, dict) else None
+    except ValueError:
+        brace = line.find("{")
+        if brace == -1:
+            return None
+        try:
+            parsed = json.loads(line[brace:])
+            return parsed if isinstance(parsed, dict) else None
+        except ValueError:
+            return None
+
+
 def _short_error(out, err):
     """What went wrong, in one line, without the long links."""
     said = ""
     for line in out.splitlines():
-        try:
-            said = str(json.loads(line).get("error") or said)
-        except (ValueError, AttributeError):
-            continue
+        parsed = _json_result(line)
+        if parsed and parsed.get("error"):
+            said = str(parsed["error"])
     lines = [x for x in err.splitlines() if x.strip() and not x.startswith("AGY_ERROR")]
     said = said or (lines[-1] if lines else "agy stopped without saying why")
-    said = re.sub(r"\s*Remediate access.*|https?://\S+", "", said.replace("error: ", ""), flags=re.S)
-    return said.strip()[:300]
+    return _clean_error(said)
 
 
 def _command(arguments, folder):
@@ -454,7 +496,7 @@ def _follow(uuid, process, out, err):
         def change(state):
             errors = state.setdefault("errors", {})
             if failed:
-                errors[uuid] = {"at": int(time.time()), "text": "Antigravity could not answer: " + failed}
+                errors[uuid] = {"at": int(time.time()), "text": "Antigravity could not answer: " + _explain_error(failed)}
             else:
                 errors.pop(uuid, None)
 
@@ -486,9 +528,10 @@ def _received(home, uuid, text, after):
 
 
 def _failure(said, delivered):
+    explained = _explain_error(said)
     error = relay.RelayError(
-        "Your message is in the chat, but Antigravity could not answer: " + said if delivered
-        else "Antigravity did not take the message: " + said)
+        "Your message is in the chat, but Antigravity could not answer: " + explained if delivered
+        else "Antigravity did not take the message: " + explained)
     error.delivered = delivered  # so nothing sends it a second time
     return error
 
@@ -586,15 +629,92 @@ def ask(system_prompt, prompt, timeout=90):
     raise relay.RelayError("Antigravity could not answer: " + _short_error(done.stdout, done.stderr))
 
 
-def signed_in():
-    """(whether agy answers for a signed-in account, what it said)."""
+def list_models():
+    """(whether agy answers for a signed-in account, model ids, what it said on failure)."""
     try:
         done = subprocess.run([_program(), "models"], env=system.clean_env(), stdin=subprocess.DEVNULL,
                               capture_output=True, text=True, encoding="utf-8", errors="replace",
                               timeout=45, **system.QUIET)
     except (OSError, subprocess.TimeoutExpired, relay.RelayError) as error:
-        return False, str(error)
-    return done.returncode == 0 and "\t" in done.stdout, _short_error("", done.stderr or done.stdout)
+        return False, [], str(error)
+    ids = [line.split("\t", 1)[0].strip() for line in done.stdout.splitlines() if "\t" in line]
+    ids = [m for m in ids if m]
+    if done.returncode == 0 and ids:
+        return True, ids, ""
+    return False, [], _short_error("", done.stderr or done.stdout)
+
+
+def signed_in():
+    """(whether agy answers for a signed-in account, what it said)."""
+    ok, _, said = list_models()
+    return ok, said
+
+
+def _pick_probe_model(models, preferred=None):
+    """Choose the configured model, or the lightest available one to save quota."""
+    if preferred:
+        return preferred
+    for test in (lambda m: "lite" in m, lambda m: m.endswith("-low"),
+                 lambda m: "flash" in m or "helium" in m):
+        found = next((m for m in models if test(m.lower())), None)
+        if found:
+            return found
+    return models[0] if models else ""
+
+
+def _clean_conversation(uuid):
+    """Delete a temporary CLI probe chat through agy itself. Never writes to ~/.gemini."""
+    if not uuid or not UUID.fullmatch(uuid):
+        return
+    try:
+        subprocess.run([_program(), "conversations", "clean", "--yes", uuid], env=system.clean_env(),
+                       stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding="utf-8",
+                       errors="replace", timeout=30, **system.QUIET)
+    except (OSError, subprocess.TimeoutExpired, relay.RelayError):
+        pass
+
+
+def check_model(models=None, model=None, timeout=45):
+    """Send one tiny probe prompt through agy's CLI data folder and remove the test chat.
+    Returns ('ok', ''), ('no_access', reason), or ('error', reason)."""
+    chosen = _pick_probe_model(models or [], model or config.get("antigravity_model"))
+    conv_id = ""
+    try:
+        args = [_program(), "--mode", "plan", "--output-format", "json", "--print-timeout", "30s"]
+        if chosen:
+            args += ["--model", chosen]
+        args.append("--prompt=Reply with ok")
+        with tempfile.TemporaryDirectory() as empty:
+            done = subprocess.run(
+                args, cwd=empty, env=system.clean_env(), stdin=subprocess.DEVNULL,
+                capture_output=True, text=True, encoding="utf-8", errors="replace",
+                timeout=timeout, **system.QUIET)
+    except subprocess.TimeoutExpired as error:
+        raw = error.stdout.decode("utf-8", "replace") if isinstance(error.stdout, bytes) else (error.stdout or "")
+        for line in raw.splitlines():
+            parsed = _json_result(line)
+            if parsed and parsed.get("conversation_id"):
+                conv_id = str(parsed["conversation_id"])
+        return "error", "Timed out waiting for a reply from Antigravity."
+    except (OSError, relay.RelayError) as error:
+        return "error", str(error)
+    else:
+        status, response = "", ""
+        for line in done.stdout.splitlines():
+            parsed = _json_result(line)
+            if not parsed:
+                continue
+            if parsed.get("conversation_id"):
+                conv_id = str(parsed["conversation_id"])
+            status = str(parsed.get("status") or status)
+            response = str(parsed.get("response") or response)
+        if done.returncode == 0 and status.upper() != "ERROR" and (status.upper() == "SUCCESS" or response.strip()):
+            return "ok", ""
+        said = _short_error(done.stdout, done.stderr)
+        return ("no_access" if PERMISSION_ERROR.search(said) else "error"), said
+    finally:
+        if conv_id:
+            _clean_conversation(conv_id)
 
 
 _quota = {"next": 0, "text": ""}

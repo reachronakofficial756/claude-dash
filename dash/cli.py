@@ -143,6 +143,15 @@ def has_antigravity():
     return antigravity.installed() or bool(antigravity.find_agy())
 
 
+def _antigravity_model():
+    try:
+        if server.CONFIG.exists():
+            return json.loads(server.CONFIG.read_text(encoding="utf-8")).get("antigravity_model") or None
+    except (OSError, ValueError, AttributeError):
+        pass
+    return None
+
+
 def check_antigravity(fix=False):
     """Whether the phone can read Antigravity's chats and send to them."""
     agy = antigravity.find_agy()
@@ -150,16 +159,26 @@ def check_antigravity(fix=False):
         warn("Antigravity found, but not its `agy` command: you can read chats, but not send",
              "Update Antigravity, open a chat once, then run: claude-dash doctor")
         return
-    signed_in, said = antigravity.signed_in()
+    signed_in, model_ids, said = antigravity.list_models()
     command = '"%s" login' % agy
     if not signed_in and fix and confirm("Antigravity's command line is not logged in. Log in now?"):
         log_in(agy, "login")
-        signed_in, said = antigravity.signed_in()
-    if signed_in:
-        ok("Antigravity found and logged in")
-    else:
+        signed_in, model_ids, said = antigravity.list_models()
+    if not signed_in:
         warn("Antigravity is not logged in: you can read chats, but not send messages",
              "Run: %s   (it said: %s)" % (command, said[:120]))
+        return
+    state, detail = antigravity.check_model(model_ids, _antigravity_model())
+    if state == "ok":
+        ok("Antigravity found, logged in, and model access works")
+    elif state == "no_access":
+        warn("Antigravity is logged in, but this account or project has no model access: "
+             "you can read chats, but not send messages",
+             '%s\n      Sign in again: "%s" logout, then "%s" login '
+             '(or ask your project admin for the Vertex AI User role, roles/aiplatform.user).' % (detail, agy, agy))
+    else:
+        warn("Antigravity is logged in, but a test reply failed: you may not be able to send messages",
+             "It said: %s" % detail[:240])
 
 
 def has_codex():

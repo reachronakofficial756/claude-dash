@@ -1305,7 +1305,9 @@ function show() {
   document.body.classList.remove('at-home');
   document.documentElement.dataset.app = appOf(current);
   onMove();
-  const elsewhere = appOf(current) === 'antigravity' && current.open && 'open on computer: it may not show your message until reopened';
+  const elsewhere = appOf(current) === 'antigravity' && (current.open
+    ? 'open on computer: it will not refresh there until reopened'
+    : 'messages sent here will not refresh an open IDE chat until reopened');
   $('sub').textContent = [group(current), current.folder, current.model, current.status, elsewhere].filter(Boolean).join(' · ');
   drawPrs();
   drawRedo();

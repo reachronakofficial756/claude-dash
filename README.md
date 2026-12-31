@@ -139,12 +139,22 @@ Good to know:
 
 - A phone cannot approve permission prompts, so a step that needs your OK is refused or waits. To let
   file edits through, set `"antigravity_flags": ["--mode", "accept-edits"]` in the config.
-- If a chat is **open on the computer**, a message from the phone is saved to it, but that window may
-  not show it until you reopen the chat. Avoid typing in both at once.
+- If a chat is **open on the computer** (IDE or desktop app), there is no supported way for `agy` to
+  push a message into that open window so it refreshes live. Your message is saved to the chat, but
+  reopen the chat there to see it. Avoid typing in both at once. (On Windows, Claude Dash cannot
+  detect which Antigravity chats are open.)
+- Current chats live in `~/.gemini/antigravity` (indexed by `conversation_summaries.db`). Older
+  pre-migration IDE files in `~/.gemini/antigravity-ide` have no `conversation_summaries.db` and are
+  not read.
+- If a message arrives in the chat but fails with a permission error (such as
+  `Permission 'aiplatform.endpoints.predict' denied`), that Google account or project has no model
+  access. Run `agy logout`, then `agy login` to sign in again, or ask your project admin for the
+  Vertex AI User role (`roles/aiplatform.user`). `claude-dash doctor` checks model access with one
+  small probe prompt and removes that test chat using `agy conversations clean`.
 - Messages use the chat's last model. `"antigravity_model"` in the config overrides it (`agy models`
   lists the names).
 - Older chats that Antigravity keeps without a readable transcript are not listed.
-- New and tried on macOS only. Antigravity's files are undocumented, so an update can break this.
+- New and tried on macOS (and checked against `agy 1.6.7` on Windows). Antigravity's files are undocumented, so an update can break this.
 
 ## What you can do from the phone
 

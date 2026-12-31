@@ -918,11 +918,95 @@ class AntigravityTest(unittest.TestCase):
                 antigravity.send(self.SID, "hello", self.home)
         self.assertTrue(caught.exception.delivered)
         self.assertIn("Permission denied", str(caught.exception))
+        self.assertIn("no model access", str(caught.exception))
+        self.assertIn("agy logout", str(caught.exception))
+        self.assertIn("roles/aiplatform.user", str(caught.exception))
         self.assertNotIn("https://", str(caught.exception))
         for thread in threading.enumerate():
             if thread is not threading.current_thread() and thread.daemon:
                 thread.join(2)
         self.assertEqual(sessions.messages(self.home, self.SID)[-2]["role"], "relayed")
+
+    def test_permission_error_is_explained_on_chat_and_card(self):
+        raw = ("Antigravity could not answer: Permission 'aiplatform.endpoints.predict' denied "
+               "Remediate access at https://console.cloud.google.com/iam")
+        now = int(time.time())
+        write(antigravity.STORE, {"errors": {self.UUID: {"at": now, "text": raw}}})
+        [row] = sessions.list_sessions(self.home)
+        self.assertIn("no model access", row["needsAction"])
+        self.assertIn("agy logout", row["needsAction"])
+        last = sessions.messages(self.home, self.SID)[-1]
+        self.assertIn("no model access", last["text"])
+        self.assertIn("roles/aiplatform.user", last["text"])
+
+        self.say({"step_index": 5, "source": "MODEL", "type": "ERROR_MESSAGE",
+                  "created_at": datetime.datetime.fromtimestamp(now + 10, datetime.timezone.utc).isoformat(),
+                  "error": "Permission 'aiplatform.endpoints.predict' denied https://example.com"})
+        err_msg = sessions.messages(self.home, self.SID)[-1]
+        self.assertIn("no model access", err_msg["text"])
+        self.assertNotIn("https://", err_msg["text"])
+
+    def test_check_model_probes_light_model_and_cleans_up(self):
+        probe_id = "11111111-2222-3333-4444-555555556666"
+        calls = []
+
+        def fake_run(cmd, **kwargs):
+            calls.append(cmd)
+            if "conversations" in cmd:
+                return mock.Mock(returncode=0, stdout="", stderr="")
+            return mock.Mock(
+                returncode=0,
+                stdout='warning: note {"conversation_id":"%s","status":"SUCCESS","response":"ok"}\n' % probe_id,
+                stderr="",
+            )
+
+        with mock.patch.object(antigravity, "find_agy", return_value="agy"), \
+                mock.patch.object(antigravity.subprocess, "run", side_effect=fake_run):
+            self.assertEqual(antigravity.check_model(["gemini-pro-high", "gemini-helium-low"]), ("ok", ""))
+        self.assertEqual(calls[0][calls[0].index("--model") + 1], "gemini-helium-low")
+        self.assertNotIn("--app_data_dir=antigravity", calls[0])
+        self.assertNotIn("--dangerously-skip-permissions", calls[0])
+        self.assertNotIn("--disable-slash-commands", calls[0])
+        self.assertEqual(calls[1], ["agy", "conversations", "clean", "--yes", probe_id])
+
+    def test_check_model_detects_no_access_and_cleans_up(self):
+        probe_id = "22222222-2222-3333-4444-555555556666"
+        calls = []
+
+        def fake_run(cmd, **kwargs):
+            calls.append(cmd)
+            if "conversations" in cmd:
+                return mock.Mock(returncode=0, stdout="", stderr="")
+            return mock.Mock(
+                returncode=3,
+                stdout=json.dumps({
+                    "conversation_id": probe_id,
+                    "status": "ERROR",
+                    "error": "Permission 'aiplatform.endpoints.predict' denied https://console.example",
+                }) + "\n",
+                stderr="",
+            )
+
+        with mock.patch.object(antigravity, "find_agy", return_value="agy"), \
+                mock.patch.object(antigravity.subprocess, "run", side_effect=fake_run):
+            state, detail = antigravity.check_model(["gemini-helium-high"])
+        self.assertEqual(state, "no_access")
+        self.assertIn("aiplatform.endpoints.predict", detail)
+        self.assertNotIn("https://", detail)
+        self.assertEqual(calls[1], ["agy", "conversations", "clean", "--yes", probe_id])
+
+    def test_doctor_warns_when_logged_in_but_no_model_access(self):
+        with mock.patch.object(antigravity, "find_agy", return_value="agy"), \
+                mock.patch.object(antigravity, "list_models", return_value=(True, ["gemini-helium-low"], "")), \
+                mock.patch.object(antigravity, "check_model",
+                                  return_value=("no_access", "Permission 'aiplatform.endpoints.predict' denied")), \
+                mock.patch.object(cli, "_antigravity_model", return_value=None), \
+                mock.patch("builtins.print") as printed:
+            cli.check_antigravity(fix=False)
+        output = str(printed.call_args_list)
+        self.assertIn("no model access", output)
+        self.assertIn("logout", output)
+        self.assertIn("roles/aiplatform.user", output)
 
 
 class CodexTest(unittest.TestCase):
