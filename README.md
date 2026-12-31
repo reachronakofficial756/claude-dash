@@ -139,8 +139,9 @@ Good to know:
 
 - A phone cannot approve permission prompts, so a step that needs your OK is refused or waits. To let
   file edits through, set `"antigravity_flags": ["--mode", "accept-edits"]` in the config.
-- If a chat is **open on the computer**, a message from the phone is saved to it, but that window may
-  not show it until you reopen the chat. Avoid typing in both at once.
+- If a chat is **open on the computer**, a message from the phone is saved to it and answered, but the
+  open IDE chat does not refresh by itself. To see it, open the command palette in the IDE and run
+  **Developer: Reload Window**. Do this when nothing is running there, and avoid typing in both at once.
 - Messages use the chat's last model. `"antigravity_model"` in the config overrides it (`agy models`
   lists the names).
 - Older chats that Antigravity keeps without a readable transcript are not listed.
