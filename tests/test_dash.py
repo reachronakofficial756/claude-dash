@@ -1033,7 +1033,8 @@ class AntigravityTest(unittest.TestCase):
         gh_pat = rules[0][len("command(regex:"):-1]
         self.assertIsNotNone(re.fullmatch(gh_pat, "gh"))
         self.assertIsNotNone(re.fullmatch(gh_pat, "gh auth status"))
-        for bad in ("ghx auth status", "gh auth status; rm -rf /", "gh && calc", "gh $(whoami)", "gh | clip", "gh > x"):
+        for bad in ("ghx auth status", "gh auth status; rm -rf /", "gh && calc", "gh $(whoami)", "gh | clip", "gh > x",
+                    "gh (calc)", "gh @(calc)", "gh auth (Remove-Item x)"):
             self.assertIsNone(re.fullmatch(gh_pat, bad), bad)
         with mock.patch.object(system, "WINDOWS", False):
             self.assertEqual(antigravity._allow_rules(["gh", "az", "command(custom)"]),

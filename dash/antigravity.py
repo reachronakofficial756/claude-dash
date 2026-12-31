@@ -487,10 +487,11 @@ def _allow_rules(commands):
             rules.append(item)
         elif system.WINDOWS:
             # Windows disables prefix matching on command(...); full-string RE2 regex
-            # matches arguments while excluding shell chaining, substitution and redirects.
+            # matches arguments while excluding shell chaining, substitution and redirects. Parentheses
+            # too: PowerShell runs what is inside them first.
             if re.search(r"[;&|`$<>\r\n()]", item):
                 continue
-            rules.append(r"command(regex:^%s(\s[^;&|`$<>\r\n]*)?$)" % re.escape(item))
+            rules.append(r"command(regex:^%s(\s[^;&|`$<>\r\n()]*)?$)" % re.escape(item))
         else:
             rules.append("command(%s)" % item)
     return rules

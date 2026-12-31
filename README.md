@@ -142,7 +142,7 @@ Good to know:
   specific CLI tools run (such as `gh` or `az`), add `"antigravity_allow_commands": ["gh", "az"]` —
   passed per session via `agy --settings`, never saved into `~/.gemini`. On Windows, Antigravity
   disables prefix matching for PowerShell commands, so plain names expand to a full-string regex that
-  excludes shell chaining/redirects (`; & | \` $ < >`); explicit `command(...)` entries pass through
+  excludes shell chaining, redirects and subexpressions (`; & | \` $ < > ( )`); explicit `command(...)` entries pass through
   as-is. Run `claude-dash start` after changing the config.
 - If a chat is **open on the computer** (IDE or desktop app), there is no supported way for `agy` to
   push a message into that open window so it refreshes live. Your message is saved to it and answered,
