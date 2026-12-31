@@ -1024,6 +1024,73 @@ class AntigravityTest(unittest.TestCase):
         self.assertIn("logout", output)
         self.assertIn("roles/aiplatform.user", output)
 
+    def test_allow_rules_expand_per_os_and_block_shell_chaining_on_windows(self):
+        with mock.patch.object(system, "WINDOWS", True):
+            rules = antigravity._allow_rules(["gh", "az", "command(custom)", "", "  ", 123, "gh;evil", "a(b)"])
+        self.assertEqual(rules[2], "command(custom)")
+        self.assertEqual(len(rules), 3)
+        import re
+        gh_pat = rules[0][len("command(regex:"):-1]
+        self.assertIsNotNone(re.fullmatch(gh_pat, "gh"))
+        self.assertIsNotNone(re.fullmatch(gh_pat, "gh auth status"))
+        for bad in ("ghx auth status", "gh auth status; rm -rf /", "gh && calc", "gh $(whoami)", "gh | clip", "gh > x"):
+            self.assertIsNone(re.fullmatch(gh_pat, bad), bad)
+        with mock.patch.object(system, "WINDOWS", False):
+            self.assertEqual(antigravity._allow_rules(["gh", "az", "command(custom)"]),
+                             ["command(gh)", "command(az)", "command(custom)"])
+        self.assertEqual(antigravity._allow_rules("gh"), [])
+        self.assertEqual(antigravity._denial_error('{"denied_actions":"bad"}\n'), "")
+
+    def test_command_passes_settings_only_when_configured_and_not_overridden(self):
+        def fake_popen(args, **kwargs):
+            self.seen_args = args
+            return mock.Mock(poll=mock.Mock(return_value=0), returncode=0)
+
+        with mock.patch.object(antigravity, "find_agy", return_value="agy"), \
+                mock.patch.object(antigravity.subprocess, "Popen", side_effect=fake_popen):
+            with mock.patch.dict(antigravity.config, {}, clear=True):
+                _, out, err = antigravity._command(["--prompt=hi"], str(self.home))
+                out.close(); err.close()
+                self.assertNotIn("--settings", self.seen_args)
+            with mock.patch.dict(antigravity.config, {"antigravity_allow_commands": ["gh"]}, clear=True), \
+                    mock.patch.object(system, "WINDOWS", False):
+                _, out, err = antigravity._command(["--prompt=hi"], str(self.home))
+                out.close(); err.close()
+                idx = self.seen_args.index("--settings")
+                self.assertEqual(json.loads(self.seen_args[idx + 1]), {"permissions": {"allow": ["command(gh)"]}})
+            with mock.patch.dict(antigravity.config, {
+                "antigravity_allow_commands": ["gh"],
+                "antigravity_flags": ["--settings", "{}"],
+            }, clear=True):
+                _, out, err = antigravity._command(["--prompt=hi"], str(self.home))
+                out.close(); err.close()
+                self.assertEqual(self.seen_args.count("--settings"), 1)
+
+    def test_denied_actions_with_exit_zero_is_reported(self):
+        def command(arguments, folder):
+            self.say({"step_index": 5, "type": "USER_INPUT", "content": "<USER_REQUEST>\nrun gh\n</USER_REQUEST>"})
+            out, err = tempfile.TemporaryFile(), tempfile.TemporaryFile()
+            out.write(json.dumps({
+                "conversation_id": self.UUID,
+                "status": "SUCCESS",
+                "response": "",
+                "denied_actions": [{"action": "command", "display_name": "Bash"}],
+            }).encode("utf-8") + b"\n")
+            process = mock.Mock(returncode=0, said="")
+            process.poll.return_value = 0
+            return process, out, err
+
+        with mock.patch.object(antigravity, "_command", command):
+            with self.assertRaises(relay.RelayError) as caught:
+                antigravity.send(self.SID, "run gh", self.home)
+        self.assertTrue(caught.exception.delivered)
+        self.assertIn("blocked Bash", str(caught.exception))
+        self.assertIn("antigravity_allow_commands", str(caught.exception))
+        for thread in threading.enumerate():
+            if thread is not threading.current_thread() and thread.daemon:
+                thread.join(2)
+        self.assertIn("blocked Bash", sessions.messages(self.home, self.SID)[-1]["text"])
+
 
 class CodexTest(unittest.TestCase):
     UUID = "01a2c885-d843-79a3-9b27-65825c107550"

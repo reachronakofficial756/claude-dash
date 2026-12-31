@@ -138,7 +138,12 @@ and continues them with Antigravity's own `agy` command. It never opens a token 
 Good to know:
 
 - A phone cannot approve permission prompts, so a step that needs your OK is refused or waits. To let
-  file edits through, set `"antigravity_flags": ["--mode", "accept-edits"]` in the config.
+  file edits through, set `"antigravity_flags": ["--mode", "accept-edits"]` in the config. To let
+  specific CLI tools run (such as `gh` or `az`), add `"antigravity_allow_commands": ["gh", "az"]` —
+  passed per session via `agy --settings`, never saved into `~/.gemini`. On Windows, Antigravity
+  disables prefix matching for PowerShell commands, so plain names expand to a full-string regex that
+  excludes shell chaining/redirects (`; & | \` $ < >`); explicit `command(...)` entries pass through
+  as-is. Run `claude-dash start` after changing the config.
 - If a chat is **open on the computer** (IDE or desktop app), there is no supported way for `agy` to
   push a message into that open window so it refreshes live. Your message is saved to the chat, but
   reopen the chat there to see it. Avoid typing in both at once. (On Windows, Claude Dash cannot
@@ -222,7 +227,7 @@ CLAUDE_CONFIG_DIR=~/.claude-dash/logins/work claude auth login
 
 `~/.claude-dash/config.json` holds `name` (the label on each session), `token`, `peers`, `port`
 (default 8787), `keep_awake`, `codex_model`, `codex_small_model`,
-`codex_sandbox`, `antigravity_model` and `antigravity_flags`. Run `claude-dash start` after changing it.
+`codex_sandbox`, `antigravity_model`, `antigravity_flags` and `antigravity_allow_commands`. Run `claude-dash start` after changing it.
 </details>
 
 ## Develop

@@ -472,11 +472,60 @@ def _short_error(out, err):
     return _clean_error(said)
 
 
+def _allow_rules(commands):
+    """Turn config antigravity_allow_commands into agy permissions.allow rules."""
+    if not isinstance(commands, (list, tuple)):
+        return []
+    rules = []
+    for raw in commands:
+        if not isinstance(raw, str):
+            continue
+        item = raw.strip()
+        if not item:
+            continue
+        if item.startswith("command(") and item.endswith(")"):
+            rules.append(item)
+        elif system.WINDOWS:
+            # Windows disables prefix matching on command(...); full-string RE2 regex
+            # matches arguments while excluding shell chaining, substitution and redirects.
+            if re.search(r"[;&|`$<>\r\n()]", item):
+                continue
+            rules.append(r"command(regex:^%s(\s[^;&|`$<>\r\n]*)?$)" % re.escape(item))
+        else:
+            rules.append("command(%s)" % item)
+    return rules
+
+
+def _denial_error(out):
+    """Explain headless tool refusals when agy exits 0 with denied_actions."""
+    denied = []
+    for line in out.splitlines():
+        parsed = _json_result(line)
+        actions = parsed.get("denied_actions") if parsed else None
+        if not isinstance(actions, list):
+            continue
+        for item in actions:
+            name = str((item.get("display_name") or item.get("action") or "tool") if isinstance(item, dict) else item)
+            if name and name not in denied:
+                denied.append(name)
+    if not denied:
+        return ""
+    return (
+        "Antigravity blocked %s because headless mode cannot prompt for approval. "
+        'Add the CLI names you want to allow (e.g. ["gh", "az"]) under '
+        '"antigravity_allow_commands" in ~/.claude-dash/config.json, then run `claude-dash start`.'
+        % ", ".join(denied)
+    )
+
+
 def _command(arguments, folder):
     """Start agy on the desktop app's conversations, apart from this server so that restarting
     the server does not cut a turn short."""
     out, err = tempfile.TemporaryFile(), tempfile.TemporaryFile()
     extra = [str(x) for x in config.get("antigravity_flags") or []]
+    allow = _allow_rules(config.get("antigravity_allow_commands"))
+    if allow and not any(x == "--settings" or x.startswith("--settings=") for x in extra):
+        extra += ["--settings", json.dumps({"permissions": {"allow": allow}})]
     env = system.clean_env()
     process = subprocess.Popen(
         [_program(), "--app_data_dir=antigravity", "--output-format", "json", "--print-timeout", TURN_LIMIT]
@@ -496,7 +545,8 @@ def _follow(uuid, process, out, err):
     """Record how a turn ended, once it does."""
     def finish():
         process.wait()
-        failed = _short_error(_read(out), _read(err)) if process.returncode else ""
+        out_text, err_text = _read(out), _read(err)
+        failed = _short_error(out_text, err_text) if process.returncode else _denial_error(out_text)
         process.said = failed
         out.close()
         err.close()
@@ -572,7 +622,7 @@ def send(session_id, text, home=Path.home()):
     if process.poll() is None:
         return  # still starting or working: the chat shows the rest
     done.join(5)
-    if process.returncode:
+    if process.returncode or getattr(process, "said", ""):
         raise _failure(process.said, seen or _received(home, uuid, text, before))
 
 
